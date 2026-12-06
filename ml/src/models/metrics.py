@@ -54,8 +54,24 @@ def pinball_loss(
     return float(loss.mean())
 
 
+def p10_p90_coverage(
+    y_true: np.ndarray | pd.Series,
+    p10: np.ndarray | pd.Series,
+    p90: np.ndarray | pd.Series,
+) -> float:
+    """Empirical coverage of the [p10, p90] prediction interval."""
+    yt = np.asarray(y_true, dtype=np.float64)
+    lo = np.asarray(p10, dtype=np.float64)
+    hi = np.asarray(p90, dtype=np.float64)
+    return float(np.mean((yt >= lo) & (yt <= hi)))
+
+
 def compute_series_mase_scales(train_df: pd.DataFrame, m: int = 7) -> pd.Series:
     """Compute per-series in-sample seasonal-naive MAE (m=7) on open train days.
+
+    Series with zero or NaN scale (e.g., constant zero sales in train) are dropped
+    during panel construction and also guarded against division by zero in `mase`
+    and `evaluate_predictions`.
 
     Returns a Series indexed by (store_nbr, item_nbr) with the MAE scale.
     """
@@ -81,6 +97,9 @@ def evaluate_predictions(
     pred_col: str = "y_pred",
 ) -> pd.DataFrame:
     """Compute overall and per-family WAPE and MASE for open target rows.
+
+    Series with `mase_scale <= 0` or `NaN` are excluded from the mean MASE
+    calculation so MASE never divides by zero.
 
     Returns a DataFrame with columns: scope, wape, mase, n_rows, n_series.
     """

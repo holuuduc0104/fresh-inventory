@@ -40,7 +40,7 @@ def predict_seasonal_naive(
 
     # Forward-fill last open weekday observation across 7-day steps
     open_sales = df["unit_sales"].where(df["is_store_closed"] == 0)
-    df["weekday"] = df["date"].dt.dayofweek
+    df["weekday"] = df["date"].dt.day_of_week
     df["last_open_weekday_sales"] = (
         open_sales.groupby([df["store_nbr"], df["item_nbr"], df["weekday"]]).ffill()
     )
@@ -114,6 +114,20 @@ def select_best_ma_window(
 
     best_window = min(val_wapes, key=lambda k: val_wapes[k])
     return best_window, val_wapes
+
+
+def compute_wape_by_horizon(
+    preds_df: pd.DataFrame,
+    y_col: str = "unit_sales",
+    pred_col: str = "y_pred",
+) -> pd.DataFrame:
+    """Compute WAPE per horizon h = (date - origin).days on open target rows."""
+    sub = preds_df[preds_df["is_store_closed"] == 0].copy()
+    sub["horizon"] = (pd.to_datetime(sub["date"]) - pd.to_datetime(sub["origin"])).dt.days
+    rows = []
+    for h, grp in sub.groupby("horizon"):
+        rows.append({"horizon": int(h), "wape": round(wape(grp[y_col], grp[pred_col]), 6)})
+    return pd.DataFrame(rows).sort_values("horizon").reset_index(drop=True)
 
 
 def run_baselines(

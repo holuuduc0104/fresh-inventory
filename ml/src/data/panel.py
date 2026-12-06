@@ -9,6 +9,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from src.data.split import TRAIN_END
+
 DEFAULT_START_DATE = "2016-08-16"
 DEFAULT_END_DATE = "2017-08-15"
 
@@ -41,16 +43,19 @@ def build_panel(
     transactions_df: pd.DataFrame,
     start_date: str = DEFAULT_START_DATE,
     end_date: str = DEFAULT_END_DATE,
+    drop_zero_train_end: str | None = None,
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
     """Build a complete daily panel for all store x item x date combinations.
 
     Args:
         train_df: Filtered sales rows with date, store_nbr, item_nbr, unit_sales, onpromotion.
         items_df: Item metadata with item_nbr, family, class, perishable.
-        stores_df: Store metadata with store_nbr, city, type, cluster.
+        stores_df: Store metadata with store_nbr, city, (optional state), type, cluster.
         transactions_df: Daily store transactions with date, store_nbr, transactions.
         start_date: Inclusive panel start date (YYYY-MM-DD).
         end_date: Inclusive panel end date (YYYY-MM-DD).
+        drop_zero_train_end: If provided, drop series whose total open-day sales for
+            date <= drop_zero_train_end equal zero (prevents zero MASE scale).
 
     Returns:
         Tuple of (panel DataFrame, summary stats dict with negative sales count/share).
@@ -124,7 +129,10 @@ def build_panel(
     panel = panel.merge(items_cols, on="item_nbr", how="left")
 
     # Join store metadata
-    stores_cols = stores_df[["store_nbr", "city", "type", "cluster"]].copy()
+    store_meta_cols = ["store_nbr", "city", "type", "cluster"]
+    if "state" in stores_df.columns:
+        store_meta_cols.append("state")
+    stores_cols = stores_df[store_meta_cols].copy()
     stores_cols["store_nbr"] = stores_cols["store_nbr"].astype("int16")
     stores_cols["cluster"] = stores_cols["cluster"].astype("int16")
     panel = panel.merge(stores_cols, on="store_nbr", how="left")
@@ -136,12 +144,41 @@ def build_panel(
     panel = panel.merge(tx, on=["store_nbr", "date"], how="left")
     panel["transactions"] = panel["transactions"].fillna(0).astype("int32")
 
+    # Identify all-zero series overall and (optionally) in train period
+    open_panel = panel[panel["is_store_closed"] == 0]
+    overall_sums = open_panel.groupby(["store_nbr", "item_nbr"])["unit_sales"].sum()
+    all_zero_overall = [
+        (int(s), int(i)) for s, i in overall_sums[overall_sums == 0].index.tolist()
+    ]
+
+    dropped_zero_train: list[tuple[int, int]] = []
+    if drop_zero_train_end is not None:
+        train_open = open_panel[open_panel["date"] <= pd.Timestamp(drop_zero_train_end)]
+        train_sums = train_open.groupby(["store_nbr", "item_nbr"])["unit_sales"].sum()
+        zero_train_idx = train_sums[train_sums == 0].index
+        dropped_zero_train = [(int(s), int(i)) for s, i in zero_train_idx.tolist()]
+        if dropped_zero_train:
+            drop_df = pd.DataFrame(dropped_zero_train, columns=["store_nbr", "item_nbr"])
+            drop_df["_drop"] = True
+            panel = panel.merge(drop_df, on=["store_nbr", "item_nbr"], how="left")
+            panel = panel[panel["_drop"].isna()].drop(columns=["_drop"])
+
     panel = panel.sort_values(["store_nbr", "item_nbr", "date"]).reset_index(drop=True)
+
+    series_fam = panel[["store_nbr", "item_nbr", "family"]].drop_duplicates()
+    family_series_counts = {
+        str(k): int(v)
+        for k, v in series_fam.groupby("family").size().sort_values(ascending=False).items()
+    }
 
     stats = {
         "raw_row_count": raw_row_count,
         "negative_unit_sales_count": negative_count,
         "negative_unit_sales_share": negative_share,
+        "all_zero_overall_series": all_zero_overall,
+        "dropped_zero_train_series": dropped_zero_train,
+        "remaining_series_count": int(len(series_fam)),
+        "family_series_counts": family_series_counts,
     }
     return panel, stats
 
@@ -168,6 +205,7 @@ def load_and_build_panel(
         transactions_df=transactions_df,
         start_date=start_date,
         end_date=end_date,
+        drop_zero_train_end=TRAIN_END,
     )
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -175,8 +213,11 @@ def load_and_build_panel(
 
     print(
         f"Saved panel: {len(panel):,} rows, "
-        f"{panel[['store_nbr', 'item_nbr']].drop_duplicates().shape[0]} series -> {out_path}"
+        f"{stats['remaining_series_count']} series -> {out_path}"
     )
+    print(f"All-zero overall series: {stats['all_zero_overall_series']}")
+    print(f"Dropped all-zero-in-train series (<= {TRAIN_END}): {stats['dropped_zero_train_series']}")
+    print(f"Per-family series counts after drop: {stats['family_series_counts']}")
     print(
         f"Negative unit_sales clipped to 0: {stats['negative_unit_sales_count']} "
         f"({stats['negative_unit_sales_share']:.4%})"
