@@ -62,6 +62,49 @@ def _compute_daily_origin_baselines(
     return out
 
 
+def _generate_daily_forecasts(
+    panel: pd.DataFrame,
+    holidays_df: pd.DataFrame,
+    oil_df: pd.DataFrame,
+    stores_df: pd.DataFrame,
+    boosters: Any,
+    target_mode: str,
+    cat_categories: dict[str, Any],
+    origin_start: str,
+    origin_end: str,
+    max_target_date: str,
+    out_path: Path,
+    label: str,
+) -> pd.DataFrame:
+    """Build daily-origin features, check leakage, predict (no refit), and save parquet."""
+    daily_feats = build_daily_origin_features(
+        panel=panel,
+        holidays_df=holidays_df,
+        oil_df=oil_df,
+        stores_df=stores_df,
+        origin_start=origin_start,
+        origin_end=origin_end,
+        max_target_date=max_target_date,
+        horizons=7,
+    )
+    assert_no_leakage(daily_feats, panel, n_samples=100, seed=42)
+    print(f"\nLeakage check passed on 100 sampled {label} daily-origin rows.")
+
+    d_p10, d_p50, d_p90 = predict_quantile_suite(boosters, daily_feats, target_mode, cat_categories)
+    daily_out = daily_feats[
+        ["store_nbr", "item_nbr", "family", "origin_date", "horizon", "target_date", "y"]
+    ].copy()
+    daily_out["p10"] = d_p10
+    daily_out["p50"] = d_p50
+    daily_out["p90"] = d_p90
+    daily_out = _compute_daily_origin_baselines(panel, daily_out)
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    daily_out.to_parquet(out_path, index=False)
+    print(f"Saved daily-origin {label} forecasts: {len(daily_out):,} rows -> {out_path}")
+    return daily_out
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run ML diagnostics and daily-origin test forecasts.")
     parser.add_argument("--panel-path", type=Path, default=Path("data/processed/panel.parquet"))
@@ -69,6 +112,11 @@ def main() -> None:
     parser.add_argument("--interim-dir", type=Path, default=Path("data/interim"))
     parser.add_argument("--models-dir", type=Path, default=Path("artifacts/models"))
     parser.add_argument("--metrics-dir", type=Path, default=Path("artifacts/metrics"))
+    parser.add_argument(
+        "--out-val-daily-path",
+        type=Path,
+        default=Path("data/processed/val_daily_forecasts.parquet"),
+    )
     parser.add_argument(
         "--out-daily-path",
         type=Path,
@@ -184,37 +232,41 @@ def main() -> None:
     print(ranks_df.to_string(index=False))
 
     # ------------------------------------------------------------------
-    # (c) Daily-origin test forecasts (2017-07-18..2017-08-14, h=1..7, target <= 2017-08-15)
+    # (c) Daily-origin validation & test forecasts (no model refit)
     # ------------------------------------------------------------------
     holidays_df = pd.read_csv(args.interim_dir / "holidays_events.csv")
     oil_df = pd.read_csv(args.interim_dir / "oil.csv")
     stores_df = pd.read_csv(args.interim_dir / "stores_small.csv")
 
-    daily_feats = build_daily_origin_features(
+    _generate_daily_forecasts(
         panel=panel,
         holidays_df=holidays_df,
         oil_df=oil_df,
         stores_df=stores_df,
+        boosters=boosters,
+        target_mode=target_mode,
+        cat_categories=cat_categories,
+        origin_start="2017-06-20",
+        origin_end="2017-07-17",
+        max_target_date="2017-07-18",
+        out_path=args.out_val_daily_path,
+        label="validation",
+    )
+
+    daily_out = _generate_daily_forecasts(
+        panel=panel,
+        holidays_df=holidays_df,
+        oil_df=oil_df,
+        stores_df=stores_df,
+        boosters=boosters,
+        target_mode=target_mode,
+        cat_categories=cat_categories,
         origin_start="2017-07-18",
         origin_end="2017-08-14",
         max_target_date="2017-08-15",
-        horizons=7,
+        out_path=args.out_daily_path,
+        label="test",
     )
-    assert_no_leakage(daily_feats, panel, n_samples=100, seed=42)
-    print("\nLeakage check passed on 100 sampled daily-origin rows.")
-
-    d_p10, d_p50, d_p90 = predict_quantile_suite(boosters, daily_feats, target_mode, cat_categories)
-    daily_out = daily_feats[
-        ["store_nbr", "item_nbr", "family", "origin_date", "horizon", "target_date", "y"]
-    ].copy()
-    daily_out["p10"] = d_p10
-    daily_out["p50"] = d_p50
-    daily_out["p90"] = d_p90
-    daily_out = _compute_daily_origin_baselines(panel, daily_out)
-
-    args.out_daily_path.parent.mkdir(parents=True, exist_ok=True)
-    daily_out.to_parquet(args.out_daily_path, index=False)
-    print(f"Saved daily-origin test forecasts: {len(daily_out):,} rows -> {args.out_daily_path}")
 
     horizon_rows = []
     for h, grp in daily_out.groupby("horizon"):

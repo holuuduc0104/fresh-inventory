@@ -30,7 +30,7 @@ from src.policy.newsvendor import Batch
 
 PolicyFn = Callable[
     [int, pd.Timestamp, list[tuple[float, int]], float, float],
-    float,
+    float | tuple[float, float],
 ]
 
 
@@ -52,10 +52,17 @@ def simulate_series(
             "total_sold": 0.0,
             "total_lost": 0.0,
             "total_expired": 0.0,
+            "total_expired_on_shelf": 0.0,
+            "total_expired_from_rounding": 0.0,
             "ending_stock": 0.0,
             "sum_eod_inventory": 0.0,
             "n_open_days": 0,
             "stockout_days": 0,
+            "orders_placed_count": 0,
+            "total_ordered_units": 0.0,
+            "total_rounding_excess_ordered": 0.0,
+            "shortage_cost_total": 0.0,
+            "waste_cost_total": 0.0,
             "total_cost": 0.0,
         }
 
@@ -71,25 +78,36 @@ def simulate_series(
         batches.append(Batch(qty=float(init_stock_qty), expiry_day=shelf - 1))
         total_received += float(init_stock_qty)
 
-    # Map arrival_day_idx -> qty
-    pipeline: dict[int, float] = {}
+    # Map arrival_day_idx -> (qty, rounding_excess)
+    pipeline: dict[int, tuple[float, float]] = {}
 
     total_demanded = 0.0
     total_sold = 0.0
     total_lost = 0.0
     total_expired = 0.0
+    total_expired_on_shelf = 0.0
+    total_expired_from_rounding = 0.0
     sum_eod_inventory = 0.0
     stockout_days = 0
+    orders_placed_count = 0
+    total_ordered_units = 0.0
+    total_rounding_excess_ordered = 0.0
 
     for date, demand_raw in zip(ts_dates, demands):
         day_idx = (date - sim_start).days
         demand = max(float(demand_raw), 0.0)
 
         # 1. Receive arriving orders at start of day_idx
-        arriving = pipeline.pop(day_idx, 0.0)
-        if arriving > 0.0:
-            batches.append(Batch(qty=arriving, expiry_day=day_idx + shelf - 1))
-            total_received += arriving
+        arriving_qty, arriving_excess = pipeline.pop(day_idx, (0.0, 0.0))
+        if arriving_qty > 0.0:
+            batches.append(
+                Batch(
+                    qty=arriving_qty,
+                    expiry_day=day_idx + shelf - 1,
+                    rounding_excess=arriving_excess,
+                )
+            )
+            total_received += arriving_qty
 
         # 2. Serve demand FIFO
         remaining_demand = demand
@@ -114,16 +132,24 @@ def simulate_series(
 
         # 3. Expire batches whose expiry_day == day_idx at end of day
         expired_today = 0.0
+        exp_rounding_today = 0.0
+        exp_shelf_today = 0.0
         surviving: list[Batch] = []
         for b in batches:
             if b.qty <= 1e-12:
                 continue
             if b.expiry_day <= day_idx:
                 expired_today += b.qty
+                r_exp = min(b.qty, max(b.rounding_excess, 0.0))
+                s_exp = b.qty - r_exp
+                exp_rounding_today += r_exp
+                exp_shelf_today += s_exp
             else:
                 surviving.append(b)
         batches = surviving
         total_expired += expired_today
+        total_expired_from_rounding += exp_rounding_today
+        total_expired_on_shelf += exp_shelf_today
 
         physical_stock = sum(b.qty for b in batches)
         sum_eod_inventory += physical_stock
@@ -131,31 +157,49 @@ def simulate_series(
         # 4. Review & place order at end of day_idx (only if arrival <= sim_end_idx)
         arrival_idx = day_idx + lead
         if arrival_idx <= sim_end_idx:
-            on_order = sum(pipeline.values())
+            on_order = sum(q for q, _ in pipeline.values())
             batches_rem = [(b.qty, b.expiry_day - day_idx) for b in batches]
-            order_qty = float(
-                policy_fn(day_idx, date, batches_rem, physical_stock, on_order)
-            )
+            pol_out = policy_fn(day_idx, date, batches_rem, physical_stock, on_order)
+            if isinstance(pol_out, tuple):
+                order_qty, rounding_excess = float(pol_out[0]), float(pol_out[1])
+            else:
+                order_qty, rounding_excess = float(pol_out), 0.0
             if order_qty > 0.0:
-                pipeline[arrival_idx] = pipeline.get(arrival_idx, 0.0) + order_qty
+                prev_q, prev_ex = pipeline.get(arrival_idx, (0.0, 0.0))
+                pipeline[arrival_idx] = (prev_q + order_qty, prev_ex + rounding_excess)
+                orders_placed_count += 1
+                total_ordered_units += order_qty
+                total_rounding_excess_ordered += rounding_excess
 
     ending_stock = sum(b.qty for b in batches)
     assert abs(total_received - (total_sold + total_expired + ending_stock)) < 1e-4, (
         f"Conservation violated: recv={total_received}, sold={total_sold}, "
         f"exp={total_expired}, end={ending_stock}"
     )
+    assert abs((total_expired_from_rounding + total_expired_on_shelf) - total_expired) < 1e-4, (
+        "Waste split mismatch"
+    )
 
-    total_cost = float(shortage_cost) * total_lost + float(waste_cost) * total_expired
+    shortage_cost_total = float(shortage_cost) * total_lost
+    waste_cost_total = float(waste_cost) * total_expired
+    total_cost = shortage_cost_total + waste_cost_total
     return {
         "total_received": total_received,
         "total_demanded": total_demanded,
         "total_sold": total_sold,
         "total_lost": total_lost,
         "total_expired": total_expired,
+        "total_expired_on_shelf": total_expired_on_shelf,
+        "total_expired_from_rounding": total_expired_from_rounding,
         "ending_stock": ending_stock,
         "sum_eod_inventory": sum_eod_inventory,
         "n_open_days": len(ts_dates),
         "stockout_days": stockout_days,
+        "orders_placed_count": orders_placed_count,
+        "total_ordered_units": total_ordered_units,
+        "total_rounding_excess_ordered": total_rounding_excess_ordered,
+        "shortage_cost_total": shortage_cost_total,
+        "waste_cost_total": waste_cost_total,
         "total_cost": total_cost,
     }
 

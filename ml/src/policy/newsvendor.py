@@ -37,6 +37,7 @@ class Batch:
 
     qty: float
     expiry_day: int
+    rounding_excess: float = 0.0
 
 
 def load_policy_config(config_path: Path = Path("configs/config.yaml")) -> dict[str, Any]:
@@ -142,6 +143,7 @@ def recommend_order(
     order_multiple: int,
     review_period: int = 1,
     rho: float = 0.3,
+    z_delta: float = 0.0,
 ) -> dict[str, Any]:
     """Compute newsvendor replenishment recommendation for a single (store, item) at day t."""
     cover_days = int(lead_time_days) + int(review_period)
@@ -162,7 +164,8 @@ def recommend_order(
     cr = float(shortage_cost) / (float(shortage_cost) + float(waste_cost))
     cr_clipped = min(max(cr, 1e-6), 1.0 - 1e-6)
     z_cr = _STD_NORMAL.inv_cdf(cr_clipped)
-    target_demand = max(mu_cover + z_cr * sigma_cover, 0.0)
+    z_eff = z_cr + float(z_delta)
+    target_demand = max(mu_cover + z_eff * sigma_cover, 0.0)
 
     usable_stock, projected_expiring = compute_usable_stock(batches_remaining_life, p50_pad)
     raw_order = target_demand - usable_stock - float(on_order)
@@ -200,6 +203,8 @@ def recommend_order(
 
     return {
         "recommended_qty": recommended_qty,
+        "unrounded_capped_order": round(capped_order, 6),
+        "rounding_excess": round(max(recommended_qty - capped_order, 0.0), 6),
         "target_service_level": round(cr, 4),
         "expected_cover_demand_mean": round(mu_cover, 4),
         "expected_cover_demand_std": round(sigma_cover, 4),
