@@ -13,11 +13,17 @@ from src.policy.newsvendor import (
     compute_usable_stock,
     recommend_order,
 )
+from src.simulation.bootstrap import paired_bootstrap_cost_diff
 from src.simulation.policies import (
+    Z_GRID,
+    _build_series_inputs,
     compute_causal_rolling_stats,
     make_baseline_policy,
     make_classical_newsvendor_policy,
+    make_fast_proposed_policy,
     make_proposed_newsvendor_policy,
+    precompute_proposed_cover,
+    tune_proposed_delta,
 )
 from src.simulation.simulator import simulate_series
 
@@ -202,3 +208,115 @@ def test_no_lookahead_for_all_policies():
     fcst = {origin_t: (np.full(7, 8.0), np.full(7, 10.0), np.full(7, 13.0))}
     pol_prop = make_proposed_newsvendor_policy(fcst, 1, 7, 3.0, 2.2, 6)
     assert pol_prop(0, origin_t, [(5.0, 3)], 5.0, 0.0) >= 0.0
+
+
+def test_z_grid_bounds_and_step():
+    assert Z_GRID[0] == -1.0
+    assert Z_GRID[-1] == 2.0
+    assert len(Z_GRID) == 61
+    diffs = np.diff(Z_GRID)
+    assert np.allclose(diffs, 0.05)
+
+
+def test_c2_tuning_uses_validation_only_and_matches_recommend_order():
+    val_dates = pd.date_range("2017-06-21", "2017-06-25", freq="D")
+    fcst_val = {
+        d: (np.full(7, 6.0), np.full(7, 10.0), np.full(7, 14.0))
+        for d in val_dates
+    }
+    pre = precompute_proposed_cover(fcst_val, lead_time_days=1, shelf_life_days=4, rho=0.3)
+
+    # Fast policy must match recommend_order identically across deltas
+    for delta in (-0.5, 0.0, 0.5):
+        fast_fn = make_fast_proposed_policy(pre, 2.2, 1.5, 6, z_delta=delta)
+        ref_fn = make_proposed_newsvendor_policy(fcst_val, 1, 4, 2.2, 1.5, 6, rho=0.3, z_delta=delta)
+        assert fast_fn(0, val_dates[0], [(4.0, 2)], 4.0, 0.0) == ref_fn(0, val_dates[0], [(4.0, 2)], 4.0, 0.0)
+
+    # Validation tuning must be invariant to test-window sales (> val_end)
+    all_dates = pd.date_range("2017-06-14", "2017-06-30", freq="D")
+    val_end = "2017-06-25"
+    base_sales = [10.0] * len(all_dates)
+    pert_sales = [1000.0 if d > pd.Timestamp(val_end) else 10.0 for d in all_dates]
+
+    def _run_tune(sales):
+        train_df = pd.DataFrame(
+            {
+                "date": [d.strftime("%Y-%m-%d") for d in all_dates],
+                "store_nbr": 1,
+                "item_nbr": 10,
+                "unit_sales": sales,
+                "onpromotion": 0,
+            }
+        )
+        items_df = pd.DataFrame({"item_nbr": [10], "family": ["BREAD/BAKERY"], "class": [1], "perishable": [1]})
+        stores_df = pd.DataFrame({"store_nbr": [1], "city": ["Quito"], "state": ["Pichincha"], "type": ["A"], "cluster": [1]})
+        tx_df = pd.DataFrame({"date": [d.strftime("%Y-%m-%d") for d in all_dates], "store_nbr": 1, "transactions": 100})
+        panel, _ = build_panel(train_df, items_df, stores_df, tx_df, start_date="2017-06-14", end_date="2017-06-30")
+        stats_p = compute_causal_rolling_stats(panel)
+        val_s = _build_series_inputs(stats_p, "2017-06-21", val_end)
+        fams = {"BREAD/BAKERY": {"lead_time_days": 1, "shelf_life_days": 3, "shortage_cost": 2.2, "waste_cost": 1.5, "order_multiple": 6}}
+        return tune_proposed_delta(val_s, {(1, 10): fcst_val}, fams, rho=0.3, delta_grid=[-0.5, 0.0, 0.5])
+
+    d1, c1 = _run_tune(base_sales)
+    d2, c2 = _run_tune(pert_sales)
+    assert d1 == d2
+    assert c1 == c2
+
+
+def test_paired_bootstrap_ci_and_determinism():
+    cost_x = np.array([10.0, 12.0, 8.0, 15.0, 9.0])
+    cost_y = np.array([20.0, 22.0, 18.0, 25.0, 19.0])
+    r1 = paired_bootstrap_cost_diff(cost_x, cost_y, n_resamples=1000, seed=42)
+    r2 = paired_bootstrap_cost_diff(cost_x, cost_y, n_resamples=1000, seed=42)
+    assert r1 == r2
+    assert r1["ci95_low"] <= r1["mean_diff"] <= r1["ci95_high"]
+    assert 0.0 <= r1["share_x_cheaper"] <= 1.0
+    assert r1["share_x_cheaper"] == 1.0
+    assert r1["ci95_high"] < 0.0
+
+
+def test_waste_split_by_cause_and_multiple_one():
+    # Day 0: order_up_to=2 -> rounded up to mult=6 => order=6, rounding_excess=4.
+    # Arrives day 1 (shelf_life=1 -> expires end of day 1). Demand on day 1 = 1.0.
+    # Leftover = 5.0 -> 4.0 from rounding_excess, 1.0 from on_shelf.
+    dates = pd.date_range("2017-08-01", periods=2, freq="D")
+    demands = [0.0, 1.0]
+
+    def _pol_mult6(day_idx, date, batches_rem, phys, on_ord):
+        if day_idx == 0:
+            return (6.0, 4.0)
+        return (0.0, 0.0)
+
+    res6 = simulate_series(
+        dates=dates,
+        demands=demands,
+        policy_fn=_pol_mult6,
+        lead_time_days=1,
+        shelf_life_days=1,
+        shortage_cost=2.2,
+        waste_cost=1.5,
+        init_stock_qty=0.0,
+    )
+    assert res6["total_expired"] == pytest.approx(5.0)
+    assert res6["total_expired_from_rounding"] == pytest.approx(4.0)
+    assert res6["total_expired_on_shelf"] == pytest.approx(1.0)
+
+    # With order_multiple=1 and integer raw order, rounding_excess=0.0
+    def _pol_mult1(day_idx, date, batches_rem, phys, on_ord):
+        if day_idx == 0:
+            return (2.0, 0.0)
+        return (0.0, 0.0)
+
+    res1 = simulate_series(
+        dates=dates,
+        demands=demands,
+        policy_fn=_pol_mult1,
+        lead_time_days=1,
+        shelf_life_days=1,
+        shortage_cost=2.2,
+        waste_cost=1.5,
+        init_stock_qty=0.0,
+    )
+    assert res1["total_expired"] == pytest.approx(1.0)
+    assert res1["total_expired_from_rounding"] == pytest.approx(0.0)
+    assert res1["total_expired_on_shelf"] == pytest.approx(1.0)
