@@ -7,7 +7,7 @@ Graduation project for managing perishable fresh-grocery inventory using quantil
 - **Web (`apps/web`)**: Next.js
 - **API (`apps/api`)**: NestJS
 - **ML (`ml`)**: Python, LightGBM, FastAPI
-- **Database**: MySQL (no Redis)
+- **Database**: MySQL 8 (no Redis)
 - **Dataset**: Corporación Favorita (Kaggle), filtered to 5 stores × 100 perishable items × 12 months
 
 ## Repository Structure
@@ -19,26 +19,38 @@ Graduation project for managing perishable fresh-grocery inventory using quantil
 
 ## How to Run
 
-> Placeholder — setup and run instructions will be added as each service is scaffolded.
-
 ### 1. Environment Setup
+
+Copy `.env.example` to `.env` at the repository root and adjust values if needed:
 
 ```bash
 cp .env.example .env
 ```
 
-### 2. Database (MySQL)
+### 2. Daily Development (`db` + `ml` in Docker, `api` + `web` on host)
 
-_To be added._
+Start MySQL (`3306`) and the ML FastAPI service (`8000`) in Docker:
 
-### 3. ML Service (`ml/`)
+```bash
+docker compose up -d
+```
 
-_To be added._
+Then run `api` (`3001`) and `web` (`3000`) on the host in separate terminals:
 
-### 4. Backend API (`apps/api/`)
+```bash
+cd apps/api && npm run start:dev
+```
 
-_To be added._
+```bash
+cd apps/web && npm run dev
+```
 
-### 5. Web Frontend (`apps/web/`)
+### 3. Full Stack in Docker (`db` + `ml` + `api` + `web`)
 
-_To be added._
+Build and run the entire stack in Docker:
+
+```bash
+docker compose --profile full up --build -d
+```
+
+> **Note:** Do **not** run `api` or `web` on the host at the same time as `docker compose --profile full up`, because ports `3000` and `3001` will clash. Stop the containers with `docker compose --profile full down` before switching back to host dev mode.

@@ -1,0 +1,13 @@
+pandas
+numpy
+scikit-learn
+lightgbm
+pyarrow
+pyyaml
+sqlalchemy
+pymysql
+fastapi
+uvicorn
+python-dotenv
+matplotlib
+pytest

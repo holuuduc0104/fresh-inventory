@@ -1,0 +1,74 @@
+# ==============================================================================
+# ML & Replenishment Configuration
+# NOTE: All operational parameters below (lead_time_days, shelf_life_days,
+# shortage_cost, waste_cost, order_multiple) are SIMULATED ASSUMPTIONS for this
+# graduation project, not real operational data from Corporacion Favorita.
+# ==============================================================================
+
+forecast_horizon_days: 7
+quantiles: [0.1, 0.5, 0.9]
+
+# Assumed operational parameters per Favorita perishable product family
+families:
+  PRODUCE:
+    lead_time_days: 1
+    shelf_life_days: 4
+    shortage_cost: 2.50
+    waste_cost: 1.80
+    order_multiple: 5
+
+  DAIRY:
+    lead_time_days: 1
+    shelf_life_days: 7
+    shortage_cost: 3.00
+    waste_cost: 2.20
+    order_multiple: 6
+
+  MEATS:
+    lead_time_days: 2
+    shelf_life_days: 5
+    shortage_cost: 5.50
+    waste_cost: 4.50
+    order_multiple: 4
+
+  POULTRY:
+    lead_time_days: 2
+    shelf_life_days: 4
+    shortage_cost: 4.80
+    waste_cost: 3.90
+    order_multiple: 4
+
+  "BREAD/BAKERY":
+    lead_time_days: 1
+    shelf_life_days: 3
+    shortage_cost: 2.20
+    waste_cost: 1.50
+    order_multiple: 6
+
+  DELI:
+    lead_time_days: 1
+    shelf_life_days: 5
+    shortage_cost: 3.80
+    waste_cost: 3.00
+    order_multiple: 4
+
+  EGGS:
+    lead_time_days: 2
+    shelf_life_days: 14
+    shortage_cost: 2.80
+    waste_cost: 1.90
+    order_multiple: 10
+
+  SEAFOOD:
+    lead_time_days: 2
+    shelf_life_days: 3
+    shortage_cost: 6.50
+    waste_cost: 5.50
+    order_multiple: 3
+
+  "PREPARED FOODS":
+    lead_time_days: 1
+    shelf_life_days: 2
+    shortage_cost: 4.00
+    waste_cost: 3.50
+    order_multiple: 4
