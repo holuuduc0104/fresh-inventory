@@ -376,6 +376,68 @@ def build_feature_table(
     return features
 
 
+def build_daily_origin_features(
+    panel: pd.DataFrame,
+    holidays_df: pd.DataFrame,
+    oil_df: pd.DataFrame,
+    stores_df: pd.DataFrame | None = None,
+    origin_start: str = "2017-07-18",
+    origin_end: str = "2017-08-14",
+    max_target_date: str = "2017-08-15",
+    horizons: int = HORIZON_DAYS,
+) -> pd.DataFrame:
+    """Build multi-horizon features for every daily origin in [origin_start, origin_end].
+
+    Skips rows where the target date is store-closed or exceeds `max_target_date`.
+    """
+    if stores_df is None:
+        req_cols = ["store_nbr", "city", "state", "type", "cluster"]
+        missing = [c for c in req_cols if c not in panel.columns]
+        if missing:
+            raise ValueError(f"stores_df is None and panel is missing columns: {missing}")
+        stores_df = panel[req_cols].drop_duplicates().copy()
+
+    origin_feats = _compute_origin_features(panel, oil_df)
+    target_feats = _compute_target_features(panel, holidays_df, stores_df)
+    target_open = target_feats[target_feats["is_store_closed"] == 0].drop(columns=["is_store_closed"])
+
+    o_start = pd.Timestamp(origin_start)
+    o_end = pd.Timestamp(origin_end)
+    t_max = pd.Timestamp(max_target_date)
+
+    # Filter origin_feats to [origin_start, origin_end] before merging
+    origin_sub = origin_feats[
+        (origin_feats["origin_date"] >= o_start) & (origin_feats["origin_date"] <= o_end)
+    ].copy()
+    target_sub = target_open[target_open["target_date"] <= t_max].copy()
+
+    horizon_frames: list[pd.DataFrame] = []
+    for h in range(1, horizons + 1):
+        t_h = target_sub.copy()
+        t_h["origin_date"] = t_h["target_date"] - pd.Timedelta(days=h)
+        t_h = t_h[(t_h["origin_date"] >= o_start) & (t_h["origin_date"] <= o_end)].copy()
+        if len(t_h) == 0:
+            continue
+        t_h["horizon"] = np.int8(h)
+        merged = t_h.merge(
+            origin_sub,
+            on=["store_nbr", "item_nbr", "origin_date"],
+            how="inner",
+        )
+        horizon_frames.append(merged)
+
+    del origin_feats, target_feats, target_open, origin_sub, target_sub
+    gc.collect()
+
+    out = pd.concat(horizon_frames, ignore_index=True)
+    del horizon_frames
+    gc.collect()
+
+    return out.sort_values(
+        ["origin_date", "horizon", "store_nbr", "item_nbr"]
+    ).reset_index(drop=True)
+
+
 def assert_no_leakage(
     features_df: pd.DataFrame,
     panel_df: pd.DataFrame,
