@@ -83,3 +83,54 @@ def test_build_panel_fills_zeros_flags_closed_and_clips_negatives():
     ]
     assert (s2_d2["is_store_closed"] == 1).all()
     assert (s2_d2["is_filled_zero"] == 0).all()
+
+
+def test_build_panel_drops_zero_train_series():
+    train_df = pd.DataFrame(
+        {
+            "date": ["2017-01-01", "2017-01-03"],
+            "store_nbr": [1, 1],
+            "item_nbr": [10, 20],  # item 20 only sells after drop_zero_train_end
+            "unit_sales": [5.0, 3.0],
+            "onpromotion": [0, 0],
+        }
+    )
+    items_df = pd.DataFrame(
+        {
+            "item_nbr": [10, 20],
+            "family": ["DAIRY", "DELI"],
+            "class": [1001, 2001],
+            "perishable": [1, 1],
+        }
+    )
+    stores_df = pd.DataFrame(
+        {
+            "store_nbr": [1],
+            "city": ["Quito"],
+            "state": ["Pichincha"],
+            "type": ["A"],
+            "cluster": [1],
+        }
+    )
+    transactions_df = pd.DataFrame(
+        {
+            "date": ["2017-01-01", "2017-01-03"],
+            "store_nbr": [1, 1],
+            "transactions": [100, 100],
+        }
+    )
+
+    panel, stats = build_panel(
+        train_df=train_df,
+        items_df=items_df,
+        stores_df=stores_df,
+        transactions_df=transactions_df,
+        start_date="2017-01-01",
+        end_date="2017-01-03",
+        drop_zero_train_end="2017-01-02",
+    )
+    assert stats["dropped_zero_train_series"] == [(1, 20)]
+    assert stats["remaining_series_count"] == 1
+    assert panel["item_nbr"].unique().tolist() == [10]
+    assert "state" in panel.columns
+
