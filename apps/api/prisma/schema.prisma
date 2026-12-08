@@ -75,6 +75,7 @@ model Store {
   name      String   @db.VarChar(120)
   city      String   @db.VarChar(100)
   storeType String   @map("store_type") @db.VarChar(16)
+  isActive  Boolean  @default(true) @map("is_active")
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
@@ -97,6 +98,7 @@ model Product {
   category     String   @db.VarChar(64)
   isPerishable Boolean  @default(true) @map("is_perishable")
   unit         String   @default("unit") @db.VarChar(32)
+  isActive     Boolean  @default(true) @map("is_active")
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 

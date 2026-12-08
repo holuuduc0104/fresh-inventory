@@ -32,6 +32,7 @@ env/
 .env.local
 .env.*.local
 apps/*/.env
+apps/api/.env.test
 apps/web/.env.local
 
 # ML data and artifacts (keep .gitkeep tracked)
