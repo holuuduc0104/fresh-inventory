@@ -38,8 +38,14 @@ docker compose up -d
 Then run `api` (`3001`) and `web` (`3000`) on the host in separate terminals:
 
 ```bash
-cd apps/api && npm run start:dev
+cd apps/api
+npx prisma migrate deploy
+npx prisma db seed
+npm run import:sales
+npm run start:dev
 ```
+
+> **Development-only Seed Credentials:** `npx prisma db seed` creates 4 local test users (`admin@freshinventory.local`, `manager@freshinventory.local`, `purchasing@freshinventory.local`, `purchasing2@freshinventory.local`) with the **development-only** password `Admin@12345`. Never use this password in production.
 
 ```bash
 cd apps/web && npm run dev
