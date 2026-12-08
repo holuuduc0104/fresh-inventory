@@ -9,6 +9,7 @@ import { JwtAuthGuard } from './modules/auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from './modules/auth/guards/roles.guard.js';
 import { ForecastsModule } from './modules/forecasts/forecasts.module.js';
 import { InventoryModule } from './modules/inventory/inventory.module.js';
+import { ProductParametersModule } from './modules/product-parameters/product-parameters.module.js';
 import { ProductsModule } from './modules/products/products.module.js';
 import { PurchaseOrdersModule } from './modules/purchase-orders/purchase-orders.module.js';
 import { RecommendationsModule } from './modules/recommendations/recommendations.module.js';
@@ -22,7 +23,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
-      envFilePath: ['../../.env', '.env'],
+      envFilePath: ['.env', '../../.env'],
     }),
     // Distributed tracing, auto-correlated logs, request/job metrics, error
     // telemetry, alarms, and more — out of the box. Sign up at https://observe.nestjs.com,
@@ -36,6 +37,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     AuthModule,
     UsersModule,
     ProductsModule,
+    ProductParametersModule,
     StoresModule,
     InventoryModule,
     ForecastsModule,
