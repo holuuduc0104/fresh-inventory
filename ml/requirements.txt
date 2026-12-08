@@ -11,3 +11,5 @@ uvicorn
 python-dotenv
 matplotlib
 pytest
+cryptography
+httpx

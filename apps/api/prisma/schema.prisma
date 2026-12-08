@@ -63,6 +63,7 @@ model User {
   createdPurchaseOrders  PurchaseOrder[]             @relation("PurchaseOrderCreatedBy")
   triggeredForecastRuns  ForecastRun[]               @relation("ForecastRunTriggeredBy")
   decidedRecommendations ReplenishmentRecommendation[] @relation("RecommendationDecidedBy")
+  editedRecommendations  ReplenishmentRecommendation[] @relation("RecommendationEditedBy")
 
   @@index([storeId])
   @@index([role])
@@ -241,6 +242,7 @@ model ForecastRun {
   modelVersion String              @map("model_version") @db.VarChar(64)
   originDate   DateTime            @map("origin_date") @db.Date
   rowsWritten  Int                 @default(0) @map("rows_written") @db.UnsignedInt
+  skippedCount Int                 @default(0) @map("skipped_count") @db.UnsignedInt
   startedAt    DateTime            @default(now()) @map("started_at")
   finishedAt   DateTime?           @map("finished_at")
   errorMessage String?             @map("error_message") @db.Text
@@ -298,14 +300,18 @@ model ReplenishmentRecommendation {
   explanation        String               @db.Text
   status             RecommendationStatus @default(pending)
   finalQty           Decimal?             @map("final_qty") @db.Decimal(12, 3)
+  decisionReason     String?              @map("decision_reason") @db.Text
   decidedBy          Int?                 @map("decided_by") @db.UnsignedInt
   decidedAt          DateTime?            @map("decided_at")
+  editedBy           Int?                 @map("edited_by") @db.UnsignedInt
+  editedAt           DateTime?            @map("edited_at")
   createdAt          DateTime             @default(now()) @map("created_at")
 
   run               ForecastRun        @relation(fields: [runId], references: [id], onDelete: Cascade)
   product           Product            @relation(fields: [productId], references: [id], onDelete: Restrict)
   store             Store              @relation(fields: [storeId], references: [id], onDelete: Restrict)
   decidedByUser     User?              @relation("RecommendationDecidedBy", fields: [decidedBy], references: [id], onDelete: SetNull)
+  editedByUser      User?              @relation("RecommendationEditedBy", fields: [editedBy], references: [id], onDelete: SetNull)
   purchaseOrderItem PurchaseOrderItem?
 
   @@index([storeId, productId, recommendationDate])
@@ -313,5 +319,14 @@ model ReplenishmentRecommendation {
   @@index([runId])
   @@index([productId])
   @@index([decidedBy])
+  @@index([editedBy])
   @@map("replenishment_recommendations")
+}
+
+model SystemSetting {
+  key       String   @id @db.VarChar(64)
+  value     String   @db.VarChar(255)
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("system_settings")
 }

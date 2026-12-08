@@ -204,6 +204,13 @@ async function main(): Promise<void> {
       });
     }
 
+    // 4. Seed system_settings (default business_date = 2017-07-18)
+    await prisma.systemSetting.upsert({
+      where: { key: 'business_date' },
+      update: { value: '2017-07-18' },
+      create: { key: 'business_date', value: '2017-07-18' },
+    });
+
     const [storeCount, productCount, paramCount, userCount] = await Promise.all([
       prisma.store.count(),
       prisma.product.count(),

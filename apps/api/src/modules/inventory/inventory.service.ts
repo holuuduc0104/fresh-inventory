@@ -8,17 +8,13 @@ import {
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { ProductParametersService } from '../product-parameters/product-parameters.service.js';
+import { BusinessDateService } from '../system/business-date.service.js';
 import {
   CreateGoodsReceiptDto,
   GoodsReceiptItemDto,
 } from './dto/create-goods-receipt.dto.js';
 import { QueryBatchesDto } from './dto/query-batches.dto.js';
 import { QueryStockDto } from './dto/query-stock.dto.js';
-
-function utcTodayDate(): Date {
-  const now = new Date();
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-}
 
 function parseUtcDate(dateStr: string): Date {
   const isoDay = dateStr.slice(0, 10);
@@ -37,6 +33,8 @@ export class InventoryService {
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(ProductParametersService)
     private readonly productParametersService: ProductParametersService,
+    @Inject(BusinessDateService)
+    private readonly businessDateService: BusinessDateService,
   ) {}
 
   async createGoodsReceipts(dto: CreateGoodsReceiptDto, userId: number) {
@@ -64,7 +62,7 @@ export class InventoryService {
       );
     }
 
-    const today = utcTodayDate();
+    const today = await this.businessDateService.getBusinessDate();
 
     return this.prisma.$transaction(async (tx) => {
       const created = [];
@@ -139,7 +137,7 @@ export class InventoryService {
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
     const skip = (page - 1) * limit;
-    const today = utcTodayDate();
+    const today = await this.businessDateService.getBusinessDate();
 
     const where: Prisma.InventoryBatchWhereInput = {
       ...(query.store_id !== undefined ? { storeId: query.store_id } : {}),
@@ -175,7 +173,7 @@ export class InventoryService {
   async getStock(query: QueryStockDto) {
     const page = query.page ?? 1;
     const limit = query.limit ?? 20;
-    const today = utcTodayDate();
+    const today = await this.businessDateService.getBusinessDate();
     const soonLimit = addDaysUtc(today, 2);
 
     const batches = await this.prisma.inventoryBatch.findMany({

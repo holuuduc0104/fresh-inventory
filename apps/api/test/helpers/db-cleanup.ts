@@ -36,4 +36,9 @@ export async function resetTestOperationalData(prisma: PrismaClient): Promise<vo
   await prisma.product.updateMany({
     data: { isActive: true },
   });
+  await prisma.systemSetting.upsert({
+    where: { key: 'business_date' },
+    update: { value: '2017-07-18' },
+    create: { key: 'business_date', value: '2017-07-18' },
+  });
 }

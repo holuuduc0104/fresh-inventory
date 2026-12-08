@@ -115,6 +115,7 @@ async function main(): Promise<void> {
       prisma.salesHistory.deleteMany(),
       prisma.storeDailyContext.deleteMany(),
       prisma.productParameter.deleteMany(),
+      prisma.systemSetting.deleteMany(),
       prisma.user.deleteMany(),
       prisma.product.deleteMany(),
       prisma.store.deleteMany(),
@@ -204,6 +205,33 @@ async function main(): Promise<void> {
           isActive: true,
         },
       ],
+    });
+
+    // Minimal deterministic sales_history for business_date range & sales-history tests
+    const firstProduct = await prisma.product.findFirstOrThrow({ orderBy: { id: 'asc' } });
+    const sampleDates = [
+      '2016-08-16',
+      '2017-07-12',
+      '2017-07-13',
+      '2017-07-14',
+      '2017-07-15',
+      '2017-07-16',
+      '2017-07-17',
+      '2017-07-18',
+      '2017-08-15',
+    ];
+    await prisma.salesHistory.createMany({
+      data: sampleDates.map((d, idx) => ({
+        saleDate: new Date(`${d}T00:00:00.000Z`),
+        storeId: firstStore.id,
+        productId: firstProduct.id,
+        unitSales: 10 + idx,
+        onPromotion: idx % 2 === 0,
+      })),
+    });
+
+    await prisma.systemSetting.create({
+      data: { key: 'business_date', value: '2017-07-18' },
     });
 
     const [sCnt, pCnt, ppCnt, uCnt] = await Promise.all([

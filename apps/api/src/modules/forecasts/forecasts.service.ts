@@ -1,0 +1,432 @@
+import {
+  BadGatewayException,
+  BadRequestException,
+  ConflictException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  ForecastRunStatus,
+  ForecastTriggerType,
+  Prisma,
+  RecommendationStatus,
+  RiskFlag,
+} from '@prisma/client';
+import { PrismaService } from '../../prisma/prisma.service.js';
+import { ProductParametersService } from '../product-parameters/product-parameters.service.js';
+import { BusinessDateService } from '../system/business-date.service.js';
+import { QueryForecastRunsDto } from './dto/query-forecast-runs.dto.js';
+import { QueryForecastsDto } from './dto/query-forecasts.dto.js';
+import { QuerySalesHistoryDto } from './dto/query-sales-history.dto.js';
+import {
+  MlClientService,
+  MlForecastItemInput,
+  MlForecastRowOut,
+  MlRecommendationRowOut,
+} from './ml-client.service.js';
+
+const RISK_FLAG_MAP: Record<string, RiskFlag> = {
+  normal: RiskFlag.normal,
+  stockout: RiskFlag.stockout,
+  overstock: RiskFlag.overstock,
+  expiry: RiskFlag.expiry,
+};
+
+function addDaysUtc(base: Date, days: number): Date {
+  const d = new Date(base.getTime());
+  d.setUTCDate(d.getUTCDate() + days);
+  return d;
+}
+
+function toIsoDate(d: Date): string {
+  return d.toISOString().slice(0, 10);
+}
+
+function buildEnglishExplanation(
+  rec: MlRecommendationRowOut,
+  seriesForecasts: MlForecastRowOut[],
+  orderMultiple: number,
+): string {
+  const coverForecasts = seriesForecasts.filter((f) => f.horizon <= rec.cover_days);
+  const p10Sum = coverForecasts.reduce((acc, f) => acc + f.p10, 0);
+  const p90Sum = coverForecasts.reduce((acc, f) => acc + f.p90, 0);
+  const recQty = Math.round(rec.recommended_qty);
+
+  return (
+    `Expected demand over the next ${rec.cover_days} days: ${rec.expected_cover_demand_mean.toFixed(1)} ` +
+    `(P10-P90: ${p10Sum.toFixed(1)}-${p90Sum.toFixed(1)}). ` +
+    `Usable stock ${rec.usable_stock.toFixed(1)}, on order ${rec.on_order.toFixed(1)}. ` +
+    `Order-up-to level ${rec.order_up_to_level.toFixed(1)} -> ` +
+    `raw order ${rec.unrounded_capped_order.toFixed(1)}, ` +
+    `rounded to a multiple of ${orderMultiple} -> ${recQty} ` +
+    `(rounding excess ${rec.rounding_excess.toFixed(1)}, risk: ${rec.risk_flag}).`
+  );
+}
+
+@Injectable()
+export class ForecastsService {
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(BusinessDateService)
+    private readonly businessDateService: BusinessDateService,
+    @Inject(ProductParametersService)
+    private readonly productParametersService: ProductParametersService,
+    @Inject(MlClientService) private readonly mlClient: MlClientService,
+  ) {}
+
+  async runForecast(options: {
+    triggerType: ForecastTriggerType;
+    triggeredBy: number | null;
+  }) {
+    const running = await this.prisma.forecastRun.findFirst({
+      where: { status: ForecastRunStatus.running },
+    });
+    if (running) {
+      throw new ConflictException(
+        `A forecast run (id=${running.id}) is already in progress`,
+      );
+    }
+
+    const businessDate = await this.businessDateService.getBusinessDate();
+    const originDateStr = toIsoDate(businessDate);
+
+    const run = await this.prisma.forecastRun.create({
+      data: {
+        status: ForecastRunStatus.running,
+        triggerType: options.triggerType,
+        triggeredBy: options.triggeredBy,
+        modelName: 'lgbm_quantile',
+        modelVersion: 'pending',
+        originDate: businessDate,
+      },
+    });
+
+    try {
+      const health = await this.mlClient.getHealth();
+      const modelName = health.model_name || 'lgbm_quantile';
+      const modelVersion = health.model_version || 'unknown';
+
+      const [stores, products, unexpiredBatches] = await Promise.all([
+        this.prisma.store.findMany({ where: { isActive: true }, orderBy: { id: 'asc' } }),
+        this.prisma.product.findMany({
+          where: { isActive: true },
+          orderBy: { id: 'asc' },
+        }),
+        this.prisma.inventoryBatch.findMany({
+          where: {
+            quantityOnHand: { gt: 0 },
+            expiryDate: { gte: businessDate },
+          },
+          select: {
+            storeId: true,
+            productId: true,
+            quantityOnHand: true,
+          },
+        }),
+      ]);
+
+      const usableStockByPair = new Map<string, number>();
+      for (const batch of unexpiredBatches) {
+        const key = `${batch.storeId}|${batch.productId}`;
+        usableStockByPair.set(
+          key,
+          (usableStockByPair.get(key) ?? 0) + Number(batch.quantityOnHand),
+        );
+      }
+
+      const storeByCode = new Map<number, { id: number; code: string }>();
+      for (const s of stores) {
+        storeByCode.set(Number(s.code), { id: s.id, code: s.code });
+      }
+      const productBySku = new Map<number, { id: number; sku: string }>();
+      for (const p of products) {
+        productBySku.set(Number(p.sku), { id: p.id, sku: p.sku });
+      }
+
+      const pairs: Array<{
+        storeId: number;
+        productId: number;
+        storeNbr: number;
+        itemNbr: number;
+      }> = [];
+      for (const s of stores) {
+        for (const p of products) {
+          pairs.push({
+            storeId: s.id,
+            productId: p.id,
+            storeNbr: Number(s.code),
+            itemNbr: Number(p.sku),
+          });
+        }
+      }
+
+      const mlItems: MlForecastItemInput[] = [];
+      const orderMultipleByPair = new Map<string, number>();
+
+      const CHUNK = 25;
+      for (let i = 0; i < pairs.length; i += CHUNK) {
+        const slice = pairs.slice(i, i + CHUNK);
+        const resolved = await Promise.all(
+          slice.map(async (pair) => {
+            try {
+              const eff = await this.productParametersService.getEffectiveParameters(
+                pair.productId,
+                pair.storeId,
+              );
+              return { pair, eff };
+            } catch (err) {
+              if (err instanceof NotFoundException) {
+                return null;
+              }
+              throw err;
+            }
+          }),
+        );
+
+        for (const entry of resolved) {
+          if (!entry) continue;
+          const { pair, eff } = entry;
+          const usable = Number(
+            (usableStockByPair.get(`${pair.storeId}|${pair.productId}`) ?? 0).toFixed(3),
+          );
+          orderMultipleByPair.set(`${pair.storeId}|${pair.productId}`, eff.orderMultiple);
+          mlItems.push({
+            store_nbr: pair.storeNbr,
+            item_nbr: pair.itemNbr,
+            usable_stock: usable,
+            // TODO: compute open on_order quantity from purchase_order_items once PO workflow is implemented
+            on_order: 0,
+            params: {
+              lead_time_days: eff.leadTimeDays,
+              shelf_life_days: eff.shelfLifeDays,
+              shortage_cost: Number(eff.shortageCost),
+              waste_cost: Number(eff.wasteCost),
+              order_multiple: eff.orderMultiple,
+            },
+          });
+        }
+      }
+
+      if (mlItems.length === 0) {
+        throw new Error('No active store-product pairs with effective parameters found');
+      }
+
+      const mlResp = await this.mlClient.runForecast({
+        origin_date: originDateStr,
+        items: mlItems,
+      });
+
+      const finalVersion = mlResp.model_version || modelVersion;
+
+      // Group forecasts by (store_nbr, item_nbr) for building explanations
+      const forecastsByPair = new Map<string, MlForecastRowOut[]>();
+      const forecastRowsToInsert: Prisma.DemandForecastCreateManyInput[] = [];
+
+      for (const f of mlResp.forecasts) {
+        const store = storeByCode.get(f.store_nbr);
+        const product = productBySku.get(f.item_nbr);
+        if (!store || !product) continue;
+
+        const key = `${f.store_nbr}|${f.item_nbr}`;
+        let list = forecastsByPair.get(key);
+        if (!list) {
+          list = [];
+          forecastsByPair.set(key, list);
+        }
+        list.push(f);
+
+        forecastRowsToInsert.push({
+          runId: run.id,
+          productId: product.id,
+          storeId: store.id,
+          originDate: businessDate,
+          targetDate: addDaysUtc(businessDate, f.horizon),
+          horizonDays: f.horizon,
+          p10: f.p10,
+          p50: f.p50,
+          p90: f.p90,
+          modelName,
+          modelVersion: finalVersion,
+        });
+      }
+
+      const recRowsToInsert: Prisma.ReplenishmentRecommendationCreateManyInput[] = [];
+      for (const r of mlResp.recommendations) {
+        const store = storeByCode.get(r.store_nbr);
+        const product = productBySku.get(r.item_nbr);
+        if (!store || !product) continue;
+
+        const riskFlag = RISK_FLAG_MAP[r.risk_flag] ?? RiskFlag.normal;
+        const seriesForecasts = forecastsByPair.get(`${r.store_nbr}|${r.item_nbr}`) ?? [];
+        const mult = orderMultipleByPair.get(`${store.id}|${product.id}`) ?? 1;
+        const explanation = buildEnglishExplanation(r, seriesForecasts, mult);
+
+        recRowsToInsert.push({
+          runId: run.id,
+          productId: product.id,
+          storeId: store.id,
+          recommendationDate: businessDate,
+          recommendedQty: r.recommended_qty,
+          coverDays: r.cover_days,
+          usableStock: r.usable_stock,
+          orderUpToLevel: r.order_up_to_level,
+          targetServiceLevel: r.target_service_level,
+          riskFlag,
+          explanation,
+          status: RecommendationStatus.pending,
+        });
+      }
+
+      const updatedRun = await this.prisma.$transaction(
+        async (tx) => {
+          if (forecastRowsToInsert.length > 0) {
+            await tx.demandForecast.createMany({ data: forecastRowsToInsert });
+          }
+          if (recRowsToInsert.length > 0) {
+            await tx.replenishmentRecommendation.createMany({ data: recRowsToInsert });
+          }
+          return tx.forecastRun.update({
+            where: { id: run.id },
+            data: {
+              status: ForecastRunStatus.succeeded,
+              modelName,
+              modelVersion: finalVersion,
+              rowsWritten: forecastRowsToInsert.length + recRowsToInsert.length,
+              skippedCount: mlResp.skipped.length,
+              finishedAt: new Date(),
+            },
+          });
+        },
+        { timeout: 60000 },
+      );
+
+      return {
+        run: updatedRun,
+        forecasts_count: forecastRowsToInsert.length,
+        recommendations_count: recRowsToInsert.length,
+        skipped_count: mlResp.skipped.length,
+        skipped: mlResp.skipped,
+      };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      await this.prisma.forecastRun.update({
+        where: { id: run.id },
+        data: {
+          status: ForecastRunStatus.failed,
+          errorMessage: message.slice(0, 2000),
+          finishedAt: new Date(),
+        },
+      });
+      throw new BadGatewayException(`ML forecast execution failed: ${message}`);
+    }
+  }
+
+  async listRuns(query: QueryForecastRunsDto) {
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 20;
+    const skip = (page - 1) * limit;
+
+    const [items, total] = await Promise.all([
+      this.prisma.forecastRun.findMany({
+        skip,
+        take: limit,
+        orderBy: { id: 'desc' },
+        include: {
+          triggeredByUser: { select: { id: true, name: true, email: true } },
+        },
+      }),
+      this.prisma.forecastRun.count(),
+    ]);
+
+    return { items, total, page, limit };
+  }
+
+  async getRunById(id: number) {
+    const run = await this.prisma.forecastRun.findUnique({
+      where: { id },
+      include: {
+        triggeredByUser: { select: { id: true, name: true, email: true } },
+      },
+    });
+    if (!run) {
+      throw new NotFoundException(`ForecastRun ${id} not found`);
+    }
+    return run;
+  }
+
+  async listForecasts(query: QueryForecastsDto) {
+    let runId = query.run_id;
+    if (runId === undefined) {
+      const latest = await this.prisma.forecastRun.findFirst({
+        where: { status: ForecastRunStatus.succeeded },
+        orderBy: { id: 'desc' },
+        select: { id: true },
+      });
+      if (!latest) {
+        return { items: [], total: 0, page: query.page ?? 1, limit: query.limit ?? 50, run_id: null };
+      }
+      runId = latest.id;
+    }
+
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 50;
+    const skip = (page - 1) * limit;
+
+    const where: Prisma.DemandForecastWhereInput = {
+      runId,
+      ...(query.store_id !== undefined ? { storeId: query.store_id } : {}),
+      ...(query.product_id !== undefined ? { productId: query.product_id } : {}),
+    };
+
+    const [items, total] = await Promise.all([
+      this.prisma.demandForecast.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: [{ storeId: 'asc' }, { productId: 'asc' }, { horizonDays: 'asc' }],
+        include: {
+          store: { select: { id: true, code: true, name: true } },
+          product: { select: { id: true, sku: true, name: true, category: true } },
+        },
+      }),
+      this.prisma.demandForecast.count({ where }),
+    ]);
+
+    return { items, total, page, limit, run_id: runId };
+  }
+
+  async listSalesHistory(query: QuerySalesHistoryDto) {
+    const businessDate = await this.businessDateService.getBusinessDate();
+    const toDate = query.to ? new Date(`${query.to}T00:00:00.000Z`) : businessDate;
+    const fromDate = query.from
+      ? new Date(`${query.from}T00:00:00.000Z`)
+      : addDaysUtc(toDate, -90);
+
+    if (fromDate.getTime() > toDate.getTime()) {
+      throw new BadRequestException('from date must be on or before to date');
+    }
+
+    const diffDays = Math.round((toDate.getTime() - fromDate.getTime()) / (1000 * 60 * 60 * 24));
+    if (diffDays > 400) {
+      throw new BadRequestException('Date range cannot exceed 400 days');
+    }
+
+    const items = await this.prisma.salesHistory.findMany({
+      where: {
+        saleDate: { gte: fromDate, lte: toDate },
+        ...(query.store_id !== undefined ? { storeId: query.store_id } : {}),
+        ...(query.product_id !== undefined ? { productId: query.product_id } : {}),
+      },
+      orderBy: [{ saleDate: 'asc' }, { storeId: 'asc' }, { productId: 'asc' }],
+      take: 5000,
+    });
+
+    return {
+      items,
+      total: items.length,
+      from: toIsoDate(fromDate),
+      to: toIsoDate(toDate),
+    };
+  }
+}

@@ -42,6 +42,7 @@ cd apps/api
 npx prisma migrate deploy
 npx prisma db seed
 npm run import:sales
+npm run seed:demo-stock
 npm run start:dev
 ```
 
@@ -77,7 +78,7 @@ docker compose --profile full up --build -d
 - **(c) DBeaver (hoặc MySQL client bất kỳ)**:
   Kết nối tới `localhost:3306` bằng `MYSQL_DATABASE`, `MYSQL_USER` và `MYSQL_PASSWORD` trong `.env` gốc.
 
-### 5. Running API Tests (Isolated Test Database)
+### 5. Running Tests (API Isolated Test DB & ML Pytest)
 
 E2E tests run against a dedicated `fresh_inventory_test` database (configured in `apps/api/.env.test`, copied from `apps/api/.env.test.example`):
 
@@ -87,3 +88,15 @@ npm run test:db:prepare
 npm test
 npm run test:e2e
 ```
+
+ML serving & pipeline tests (`ml/tests/`):
+
+```bash
+docker compose run --rm ml python -m pytest -v
+```
+
+### 6. ML Serving & Business Date
+
+- Start MySQL and FastAPI ML service: `docker compose up -d db ml` (ML exposes `http://localhost:8000`, `GET /health`, `POST /forecast/run`, loading pre-trained models from `ml/artifacts/models` read-only without retraining).
+- Default **business date** (`system_settings.business_date`) is `2017-07-18` (end of validation window). `npm run seed:demo-stock` seeds idempotent initial batches (`DEMO-...`) using `avg7 * (lead_time_days + 1)`.
+- Scheduled forecast cron is disabled by default (`FORECAST_CRON_ENABLED=false` in `apps/api/.env`).
