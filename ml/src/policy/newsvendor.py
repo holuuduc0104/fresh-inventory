@@ -210,6 +210,8 @@ def recommend_order(
         "expected_cover_demand_std": round(sigma_cover, 4),
         "usable_stock": round(usable_stock, 4),
         "on_order": round(float(on_order), 4),
+        "order_up_to_level": round(target_demand, 4),
+        "cover_days": cover_days,
         "coverage_days": coverage_days,
         "risk_flag": risk_flag,
         "explanation": explanation,

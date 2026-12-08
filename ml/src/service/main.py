@@ -1,21 +1,5 @@
-from fastapi import FastAPI
+"""Entrypoint re-exporting the FastAPI serving application."""
 
-app = FastAPI(
-    title="Fresh Inventory ML Service",
-    version="0.1.0",
-)
+from src.serving.app import app, create_app
 
-
-@app.get("/health")
-def health() -> dict[str, str]:
-    return {"status": "ok"}
-
-
-@app.post("/run-forecast")
-def run_forecast() -> dict[str, str]:
-    return {"status": "not_implemented"}
-
-
-@app.post("/run-recommendation")
-def run_recommendation() -> dict[str, str]:
-    return {"status": "not_implemented"}
+__all__ = ["app", "create_app"]
