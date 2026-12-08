@@ -21,11 +21,11 @@ Graduation project for managing perishable fresh-grocery inventory using quantil
 
 ### 1. Environment Setup
 
-Copy `.env.example` to `.env` at the repository root and adjust values if needed:
+Create the 3 local environment files from their templates (**never commit real `.env` or `.env.local` files**):
 
-```bash
-cp .env.example .env
-```
+1. Root `.env` (for Docker Compose): `cp .env.example .env`
+2. API `apps/api/.env` (for NestJS & Prisma on host): `cp apps/api/.env.example apps/api/.env` (password in `DATABASE_URL` must match `MYSQL_PASSWORD` in root `.env`; use alphanumeric characters only)
+3. Web `apps/web/.env.local` (for Next.js on host): `cp apps/web/.env.example apps/web/.env.local`
 
 ### 2. Daily Development (`db` + `ml` in Docker, `api` + `web` on host)
 
@@ -60,3 +60,19 @@ docker compose --profile full up --build -d
 ```
 
 > **Note:** Do **not** run `api` or `web` on the host at the same time as `docker compose --profile full up`, because ports `3000` and `3001` will clash. Stop the containers with `docker compose --profile full down` before switching back to host dev mode.
+
+### 4. Xem database (Database Tools)
+
+- **(a) Prisma Studio**:
+  ```bash
+  cd apps/api
+  npx prisma studio
+  ```
+  Mở `http://localhost:5555`.
+- **(b) phpMyAdmin (Docker profile `tools`)**:
+  ```bash
+  docker compose --profile tools up -d phpmyadmin
+  ```
+  Mở `http://localhost:8080` và đăng nhập bằng `MYSQL_USER` và `MYSQL_PASSWORD` trong `.env` gốc.
+- **(c) DBeaver (hoặc MySQL client bất kỳ)**:
+  Kết nối tới `localhost:3306` bằng `MYSQL_DATABASE`, `MYSQL_USER` và `MYSQL_PASSWORD` trong `.env` gốc.

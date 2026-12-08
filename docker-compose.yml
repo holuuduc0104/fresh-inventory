@@ -83,5 +83,17 @@ services:
       api:
         condition: service_healthy
 
+  phpmyadmin:
+    profiles: ["tools"]
+    image: phpmyadmin
+    restart: unless-stopped
+    environment:
+      PMA_HOST: db
+    ports:
+      - "8080:80"
+    depends_on:
+      db:
+        condition: service_healthy
+
 volumes:
   mysql_data:
