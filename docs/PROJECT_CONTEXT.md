@@ -70,6 +70,24 @@ Open issues: BREAD/BAKERY MASE is worse than the baselines; coverage is below th
 
 Feature freeze 21/12; tests 21-22/12; user test (SUS) 22-24/12; report 25-27/12; send to supervisor 28/12; code and report done by 03/01/2027; deploy 04-08/01/2027.
 
+## API Endpoints & Rules (Master Data & Inventory)
+
+### Endpoints by Role (`A` = `admin`, `M` = `inventory_manager`, `P` = `purchasing_staff`, `All` = any authenticated user)
+
+- **Auth**: `POST /auth/login` (public), `GET /auth/me` (All)
+- **Health**: `GET /health` (public)
+- **Stores**: `GET /stores`, `GET /stores/:id` (All); `POST /stores`, `PATCH /stores/:id`, `DELETE /stores/:id` (soft-delete `is_active=false`, A)
+- **Products**: `GET /products` (paginated, filter `q` / `family`), `GET /products/:id` (with `default_parameters`) (All); `POST /products`, `PATCH /products/:id`, `DELETE /products/:id` (soft-delete `is_active=false`, A)
+- **Product Parameters**: `GET /product-parameters` (paginated, filter `product_id` / `store_id`), `GET /product-parameters/effective?product_id=&store_id=` (All); `POST /product-parameters`, `PATCH /product-parameters/:id` (A)
+- **Users**: `GET /users`, `POST /users`, `PATCH /users/:id`, `POST /users/:id/reset-password` (A only; admin cannot demote or deactivate self)
+- **Goods Receipts & Inventory**: `POST /goods-receipts` (single or transactional multi-line `items`, P & A; M gets `403`); `GET /inventory/batches` (All, sorted `expiry_date ASC`, filter `store_id` / `product_id` / `expiring_within_days` / `include_empty`); `GET /inventory/stock` (All)
+
+### Effective Parameter & Stock Rules
+
+- **Effective Parameters (`getEffectiveParameters(productId, storeId)`)**: checks store override `(product_id, store_id)` first (`source: "store"`), otherwise falls back to product default `(product_id, store_id = null)` (`source: "default"`).
+- **Goods Receipt Expiry**: if `expiry_date` is omitted, it is computed as `received_date + effective.shelf_life_days` (`expiry_source: "default_shelf_life"`); otherwise `expiry_source: "provided"`. Requires `expiry_date > received_date`.
+- **Stock Aggregation (`GET /inventory/stock`)**: sums `quantity_on_hand > 0` per `(store_id, product_id)` at current UTC date into `usable_quantity` (`expiry_date >= today`), `expiring_soon_quantity` (`today <= expiry_date <= today + 2d`), and `expired_on_shelf_quantity` (`expiry_date < today`, excluded from `usable_quantity`).
+
 ## Simulation Results (test window, 498 series, 28 days)
 
 | Metric | Baseline (A) | Proposed (C2) |

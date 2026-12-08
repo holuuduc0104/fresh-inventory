@@ -76,3 +76,14 @@ docker compose --profile full up --build -d
   Mở `http://localhost:8080` và đăng nhập bằng `MYSQL_USER` và `MYSQL_PASSWORD` trong `.env` gốc.
 - **(c) DBeaver (hoặc MySQL client bất kỳ)**:
   Kết nối tới `localhost:3306` bằng `MYSQL_DATABASE`, `MYSQL_USER` và `MYSQL_PASSWORD` trong `.env` gốc.
+
+### 5. Running API Tests (Isolated Test Database)
+
+E2E tests run against a dedicated `fresh_inventory_test` database (configured in `apps/api/.env.test`, copied from `apps/api/.env.test.example`):
+
+```bash
+cd apps/api
+npm run test:db:prepare
+npm test
+npm run test:e2e
+```
