@@ -24,6 +24,7 @@ async function bootstrap() {
     .setTitle('Fresh Inventory API')
     .setDescription('Fresh-grocery inventory management API')
     .setVersion('1.0')
+    .addBearerAuth()
     .build();
   const documentFactory = () => SwaggerModule.createDocument(app, swaggerConfig);
   SwaggerModule.setup('docs', app, documentFactory);
