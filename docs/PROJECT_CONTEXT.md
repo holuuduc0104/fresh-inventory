@@ -81,12 +81,23 @@ Feature freeze 21/12; tests 21-22/12; user test (SUS) 22-24/12; report 25-27/12;
 - **Product Parameters**: `GET /product-parameters` (paginated, filter `product_id` / `store_id`), `GET /product-parameters/effective?product_id=&store_id=` (All); `POST /product-parameters`, `PATCH /product-parameters/:id` (A)
 - **Users**: `GET /users`, `POST /users`, `PATCH /users/:id`, `POST /users/:id/reset-password` (A only; admin cannot demote or deactivate self)
 - **Goods Receipts & Inventory**: `POST /goods-receipts` (single or transactional multi-line `items`, P & A; M gets `403`); `GET /inventory/batches` (All, sorted `expiry_date ASC`, filter `store_id` / `product_id` / `expiring_within_days` / `include_empty`); `GET /inventory/stock` (All)
+- **System Business Date**: `GET /system/business-date` (All); `PATCH /system/business-date` (A only, validated against `sales_history` min/max range)
+- **Forecast Runs & Demand**: `POST /forecast-runs` (A & M; P gets `403`; `409` if already running; `502` on ML error/timeout); `GET /forecast-runs`, `GET /forecast-runs/:id` (All); `GET /forecasts` (All, default latest succeeded `run_id`, filter `store_id` / `product_id`); `GET /sales-history` (All, filter `store_id` / `product_id` / `from` / `to`, max 400 days)
+- **Recommendations**: `GET /recommendations` (All, paginated, filter `run_id` / `store_id` / `product_id` / `family` / `status` / `risk_flag`), `GET /recommendations/:id` (All, includes `explanation` + related P10/P50/P90 forecasts); `PATCH /recommendations/:id/approve`, `PATCH /recommendations/:id/reject` (required `reason`), `PATCH /recommendations/:id/edit` (int `quantity >= 0` + required `reason`, preserves `recommended_qty`, keeps `pending` status) — A & M only (P gets `403`; `409` if not `pending` or `"run superseded"`)
 
 ### Effective Parameter & Stock Rules
 
 - **Effective Parameters (`getEffectiveParameters(productId, storeId)`)**: checks store override `(product_id, store_id)` first (`source: "store"`), otherwise falls back to product default `(product_id, store_id = null)` (`source: "default"`).
 - **Goods Receipt Expiry**: if `expiry_date` is omitted, it is computed as `received_date + effective.shelf_life_days` (`expiry_source: "default_shelf_life"`); otherwise `expiry_source: "provided"`. Requires `expiry_date > received_date`.
-- **Stock Aggregation (`GET /inventory/stock`)**: sums `quantity_on_hand > 0` per `(store_id, product_id)` at current UTC date into `usable_quantity` (`expiry_date >= today`), `expiring_soon_quantity` (`today <= expiry_date <= today + 2d`), and `expired_on_shelf_quantity` (`expiry_date < today`, excluded from `usable_quantity`).
+- **Stock Aggregation (`GET /inventory/stock`)**: sums `quantity_on_hand > 0` per `(store_id, product_id)` at `business_date` (`system_settings.business_date`, default `2017-07-18`) into `usable_quantity` (`expiry_date >= business_date`), `expiring_soon_quantity` (`business_date <= expiry_date <= business_date + 2d`), and `expired_on_shelf_quantity` (`expiry_date < business_date`, excluded from `usable_quantity`).
+
+### Forecast Serving, Business Date & Demo Stock
+
+- **Business Date**: stored in `system_settings` (`business_date`, default `2017-07-18`). Forecasting at origin `T` uses only sales history `<= T` to predict `T+1..T+7`.
+- **ML Serving (`ml/src/serving/`)**: FastAPI service (`docker compose up -d ml` on port `8000`) loads pre-trained LightGBM quantile models (`ml/artifacts/models/`, read-only) **without retraining**, reads `sales_history` & `store_daily_context` from MySQL, reuses `build_panel()` + `build_daily_origin_features()`, and applies Policy C2 (`rho=0.3`, `z_delta=-0.25`) via `recommend_order()`.
+- **Demo Stock (`npm run seed:demo-stock`)**: idempotent script (tagged with `batch_code` prefix `DEMO-`) creating initial batches at `business_date` using the simulation rule `avg7 * (lead_time_days + 1)` from `ml/scripts/run_simulation.py` (`expiry_date = business_date + shelf_life_days`).
+- **Migrations added**: `system_settings` table, `forecast_runs.skipped_count`, and `replenishment_recommendations.{decision_reason, edited_by, edited_at}`.
+- **Scheduled Cron**: `@nestjs/schedule` job (`FORECAST_CRON`, `FORECAST_CRON_ENABLED=false` by default) reuses `ForecastsService.runForecast()` with `trigger_type = scheduled`.
 
 ## Simulation Results (test window, 498 series, 28 days)
 
