@@ -7,9 +7,9 @@ import { PrismaService } from '../src/prisma/prisma.service.js';
 import { resetTestOperationalData } from './helpers/db-cleanup.js';
 
 function utcDateStr(offsetDays: number): string {
-  const now = new Date();
-  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + offsetDays));
-  return d.toISOString().slice(0, 10);
+  const base = new Date('2017-07-18T00:00:00.000Z');
+  base.setUTCDate(base.getUTCDate() + offsetDays);
+  return base.toISOString().slice(0, 10);
 }
 
 describe('Goods Receipts & Inventory APIs (e2e on test DB)', () => {
