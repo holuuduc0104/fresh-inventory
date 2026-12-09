@@ -185,6 +185,14 @@ describe('Dashboard Summary & Demo Stock Seed (e2e)', () => {
     expect(emptyRes.body.running_run).toBeNull();
     expect(emptyRes.body.recommendations.by_status.pending).toBe(0);
     expect(emptyRes.body.recommendations.units_by_family).toEqual([]);
+    expect(emptyRes.body.recommendations.pending_by_risk_flag).toEqual({
+      normal: 0,
+      stockout: 0,
+      overstock: 0,
+      expiry: 0,
+    });
+    expect(emptyRes.body.recommendations.pending_units_by_family).toEqual([]);
+    expect(emptyRes.body.recommendations.pending_flagged_by_family).toEqual([]);
     expect(emptyRes.body.stock).toEqual({
       usable_total: 40,
       expiring_soon_total: 15,
@@ -229,6 +237,112 @@ describe('Dashboard Summary & Demo Stock Seed (e2e)', () => {
     expect(afterRes.body.recommendations.by_risk_flag.stockout).toBeGreaterThan(0);
     expect(afterRes.body.recommendations.units_by_family.length).toBeGreaterThan(0);
     expect(afterRes.body.recommendations.flagged_by_family.length).toBeGreaterThan(0);
+  });
+
+  it('excludes approved and rejected recommendations from pending_* aggregates while keeping zero-pending families', async () => {
+    await request(app.getHttpServer())
+      .post('/forecast-runs')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(201);
+
+    const beforeRes = await request(app.getHttpServer())
+      .get('/dashboard/summary')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+
+    const initialStockout = beforeRes.body.recommendations.by_risk_flag.stockout as number;
+    const initialExpiry = beforeRes.body.recommendations.by_risk_flag.expiry as number;
+    expect(beforeRes.body.recommendations.pending_by_risk_flag).toEqual(
+      beforeRes.body.recommendations.by_risk_flag,
+    );
+
+    const recs = await prisma.replenishmentRecommendation.findMany({
+      where: { runId: beforeRes.body.latest_run.id },
+      include: { product: { select: { category: true } } },
+      orderBy: { id: 'asc' },
+    });
+
+    const firstStockout = recs.find((r) => r.riskFlag === 'stockout');
+    const firstExpiry = recs.find((r) => r.riskFlag === 'expiry');
+    expect(firstStockout).toBeDefined();
+    expect(firstExpiry).toBeDefined();
+
+    await request(app.getHttpServer())
+      .patch(`/recommendations/${firstStockout!.id}/approve`)
+      .set('Authorization', `Bearer ${managerToken}`)
+      .expect(200);
+
+    await request(app.getHttpServer())
+      .patch(`/recommendations/${firstExpiry!.id}/reject`)
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({ reason: 'Too much shelf stock' })
+      .expect(200);
+
+    // Pick one family and decide all remaining pending items in it so its pending counts drop to 0
+    const targetFamily = recs[0].product.category;
+    const remainingInFamily = recs.filter(
+      (r) =>
+        r.product.category === targetFamily &&
+        r.id !== firstStockout!.id &&
+        r.id !== firstExpiry!.id,
+    );
+    for (const rec of remainingInFamily) {
+      await request(app.getHttpServer())
+        .patch(`/recommendations/${rec.id}/approve`)
+        .set('Authorization', `Bearer ${managerToken}`)
+        .expect(200);
+    }
+
+    const afterRes = await request(app.getHttpServer())
+      .get('/dashboard/summary')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+
+    const recStats = afterRes.body.recommendations;
+    // Legacy totals remain unchanged across all statuses
+    expect(recStats.by_risk_flag.stockout).toBe(initialStockout);
+    expect(recStats.by_risk_flag.expiry).toBe(initialExpiry);
+
+    // Pending aggregates exclude approved & rejected items
+    const pendingSum =
+      (recStats.pending_by_risk_flag.normal as number) +
+      (recStats.pending_by_risk_flag.stockout as number) +
+      (recStats.pending_by_risk_flag.overstock as number) +
+      (recStats.pending_by_risk_flag.expiry as number);
+    expect(pendingSum).toBe(recStats.by_status.pending);
+    expect(recStats.pending_by_risk_flag.stockout).toBeLessThan(initialStockout);
+    expect(recStats.pending_by_risk_flag.expiry).toBeLessThan(initialExpiry);
+
+    // Fully-decided family still appears in pending_* arrays with 0 units and 0 flags
+    const zeroUnitsFamily = (
+      recStats.pending_units_by_family as Array<{
+        family: string;
+        suggested_units: number;
+        item_count: number;
+      }>
+    ).find((f) => f.family === targetFamily);
+    expect(zeroUnitsFamily).toEqual({
+      family: targetFamily,
+      suggested_units: 0,
+      item_count: 0,
+    });
+
+    const zeroFlagsFamily = (
+      recStats.pending_flagged_by_family as Array<{
+        family: string;
+        stockout: number;
+        expiry: number;
+        overstock: number;
+        normal: number;
+      }>
+    ).find((f) => f.family === targetFamily);
+    expect(zeroFlagsFamily).toEqual({
+      family: targetFamily,
+      stockout: 0,
+      expiry: 0,
+      overstock: 0,
+      normal: 0,
+    });
   });
 
   it('supports --cover-days N in seedDemoStock and scales initial stock below default lead_time+1', async () => {

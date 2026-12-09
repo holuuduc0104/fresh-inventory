@@ -73,6 +73,13 @@ export class DashboardService {
       expiry: 0,
     };
 
+    const pendingByRiskFlag: Record<RiskFlag, number> = {
+      normal: 0,
+      stockout: 0,
+      overstock: 0,
+      expiry: 0,
+    };
+
     let unitsByFamily: Array<{
       family: string;
       suggested_units: number;
@@ -80,6 +87,20 @@ export class DashboardService {
     }> = [];
 
     let flaggedByFamily: Array<{
+      family: string;
+      stockout: number;
+      expiry: number;
+      overstock: number;
+      normal: number;
+    }> = [];
+
+    let pendingUnitsByFamily: Array<{
+      family: string;
+      suggested_units: number;
+      item_count: number;
+    }> = [];
+
+    let pendingFlaggedByFamily: Array<{
       family: string;
       stockout: number;
       expiry: number;
@@ -108,6 +129,14 @@ export class DashboardService {
         string,
         { stockout: number; expiry: number; overstock: number; normal: number }
       >();
+      const pendingUnitsMap = new Map<
+        string,
+        { suggested_units: number; item_count: number }
+      >();
+      const pendingFlagMap = new Map<
+        string,
+        { stockout: number; expiry: number; overstock: number; normal: number }
+      >();
 
       for (const rec of recs) {
         byStatus[rec.status] += 1;
@@ -129,6 +158,27 @@ export class DashboardService {
         };
         fEntry[rec.riskFlag] += 1;
         flagMap.set(family, fEntry);
+
+        const puEntry = pendingUnitsMap.get(family) ?? {
+          suggested_units: 0,
+          item_count: 0,
+        };
+        const pfEntry = pendingFlagMap.get(family) ?? {
+          stockout: 0,
+          expiry: 0,
+          overstock: 0,
+          normal: 0,
+        };
+
+        if (rec.status === RecommendationStatus.pending) {
+          pendingByRiskFlag[rec.riskFlag] += 1;
+          puEntry.suggested_units += qty;
+          puEntry.item_count += 1;
+          pfEntry[rec.riskFlag] += 1;
+        }
+
+        pendingUnitsMap.set(family, puEntry);
+        pendingFlagMap.set(family, pfEntry);
       }
 
       unitsByFamily = Array.from(unitsMap.entries())
@@ -143,6 +193,24 @@ export class DashboardService {
         );
 
       flaggedByFamily = Array.from(flagMap.entries())
+        .map(([family, counts]) => ({
+          family,
+          ...counts,
+        }))
+        .sort((a, b) => a.family.localeCompare(b.family));
+
+      pendingUnitsByFamily = Array.from(pendingUnitsMap.entries())
+        .map(([family, stats]) => ({
+          family,
+          suggested_units: Number(stats.suggested_units.toFixed(3)),
+          item_count: stats.item_count,
+        }))
+        .sort(
+          (a, b) =>
+            b.suggested_units - a.suggested_units || a.family.localeCompare(b.family),
+        );
+
+      pendingFlaggedByFamily = Array.from(pendingFlagMap.entries())
         .map(([family, counts]) => ({
           family,
           ...counts,
@@ -173,6 +241,9 @@ export class DashboardService {
         by_risk_flag: byRiskFlag,
         units_by_family: unitsByFamily,
         flagged_by_family: flaggedByFamily,
+        pending_by_risk_flag: pendingByRiskFlag,
+        pending_units_by_family: pendingUnitsByFamily,
+        pending_flagged_by_family: pendingFlaggedByFamily,
       },
       stock: {
         usable_total: Number(usableTotal.toFixed(3)),
