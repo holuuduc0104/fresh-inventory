@@ -72,3 +72,57 @@ export function addDaysIso(isoDate: string, deltaDays: number): string {
   d.setUTCDate(d.getUTCDate() + deltaDays);
   return d.toISOString().slice(0, 10);
 }
+
+const FAMILY_LABELS: Record<string, string> = {
+  EGGS: "Eggs",
+  "BREAD/BAKERY": "Bread and bakery",
+  DAIRY: "Dairy",
+  DELI: "Deli",
+  POULTRY: "Poultry",
+};
+
+export function familyLabel(family: string): string {
+  const trimmed = family.trim();
+  if (!trimmed) return "";
+  const mapped = FAMILY_LABELS[trimmed.toUpperCase()];
+  if (mapped) return mapped;
+  const lower = trimmed.toLowerCase();
+  return lower.charAt(0).toUpperCase() + lower.slice(1);
+}
+
+export function productLabel(product: {
+  name: string;
+  sku: string;
+  category?: string;
+}): string {
+  const name = product.name.trim();
+  const sku = product.sku.trim();
+  if (!name || !sku) return product.name;
+
+  const suffix = ` ${sku}`;
+  if (name.endsWith(suffix)) {
+    const prefix = name.slice(0, name.length - suffix.length).trim();
+    const isCategoryMatch =
+      product.category !== undefined &&
+      prefix.toUpperCase() === product.category.trim().toUpperCase();
+    const isUppercaseFamilyPrefix =
+      prefix.length > 0 && prefix === prefix.toUpperCase();
+
+    if (isCategoryMatch || isUppercaseFamilyPrefix) {
+      return `${familyLabel(prefix)} item ${sku}`;
+    }
+  }
+
+  return product.name;
+}
+
+export function isSkuInProductLabel(product: {
+  name: string;
+  sku: string;
+  category?: string;
+}): boolean {
+  const sku = product.sku.trim();
+  if (!sku) return false;
+  return productLabel(product).includes(sku);
+}
+
