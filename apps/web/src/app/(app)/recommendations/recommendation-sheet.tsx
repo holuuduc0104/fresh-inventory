@@ -25,8 +25,10 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { ApiError, formatApiError, proxyFetch } from "@/lib/api";
+import { productLabel } from "@/lib/format";
 import type {
   EffectiveProductParameters,
   RecommendationItem,
@@ -57,6 +59,9 @@ export function RecommendationSheet({
   const [showCalc, setShowCalc] = React.useState(false);
   const [effectiveParams, setEffectiveParams] =
     React.useState<EffectiveProductParameters | null>(null);
+  const [loadedParamsKey, setLoadedParamsKey] = React.useState<string | null>(
+    null
+  );
 
   const [editQty, setEditQty] = React.useState("");
   const [reason, setReason] = React.useState("");
@@ -67,22 +72,32 @@ export function RecommendationSheet({
   } | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
 
+  const currentParamsKey = recommendation
+    ? `${recommendation.storeId}|${recommendation.productId}`
+    : null;
+  const paramsLoading =
+    open && currentParamsKey !== null && loadedParamsKey !== currentParamsKey;
+
   React.useEffect(() => {
-    if (!open || !recommendation) return;
+    if (!open || !recommendation || !currentParamsKey) return;
     let active = true;
     proxyFetch<EffectiveProductParameters>(
       `/product-parameters/effective?product_id=${recommendation.productId}&store_id=${recommendation.storeId}`
     )
       .then((data) => {
-        if (active) setEffectiveParams(data);
+        if (!active) return;
+        setEffectiveParams(data);
+        setLoadedParamsKey(currentParamsKey);
       })
       .catch(() => {
-        if (active) setEffectiveParams(null);
+        if (!active) return;
+        setEffectiveParams(null);
+        setLoadedParamsKey(currentParamsKey);
       });
     return () => {
       active = false;
     };
-  }, [open, recommendation]);
+  }, [open, recommendation, currentParamsKey]);
 
   function handleOpenChange(nextOpen: boolean) {
     if (!nextOpen) {
@@ -148,7 +163,7 @@ export function RecommendationSheet({
       });
       addToast({
         title: "Approved",
-        description: `${recommendation.product.name} approved for ordering.`,
+        description: `${productLabel(recommendation.product)} approved for ordering.`,
       });
       handleOpenChange(false);
     } catch (err) {
@@ -201,7 +216,7 @@ export function RecommendationSheet({
       });
       addToast({
         title: "Quantity changed",
-        description: `Updated ${recommendation.product.name} to ${parsedQty}.`,
+        description: `Updated ${productLabel(recommendation.product)} to ${parsedQty}.`,
       });
       setMode("view");
     } catch (err) {
@@ -241,7 +256,7 @@ export function RecommendationSheet({
       });
       addToast({
         title: "Rejected",
-        description: `${recommendation.product.name} marked as rejected.`,
+        description: `${productLabel(recommendation.product)} marked as rejected.`,
       });
       handleOpenChange(false);
     } catch (err) {
@@ -266,10 +281,8 @@ export function RecommendationSheet({
     <Sheet open={open} onOpenChange={handleOpenChange}>
       <SheetContent>
         <SheetHeader>
-          <SheetTitle>{recommendation.product.name}</SheetTitle>
-          <SheetDescription>
-            {recommendation.store.name}, SKU {recommendation.product.sku}
-          </SheetDescription>
+          <SheetTitle>{productLabel(recommendation.product)}</SheetTitle>
+          <SheetDescription>{recommendation.store.name}</SheetDescription>
         </SheetHeader>
 
         <SheetBody className="space-y-6">
@@ -327,6 +340,58 @@ export function RecommendationSheet({
               </p>
             ) : null}
           </div>
+
+          {paramsLoading ? (
+            <div className="space-y-2 border-t border-line pt-4">
+              <Skeleton className="h-4 w-44" />
+              <Skeleton className="h-4 w-36" />
+              <Skeleton className="h-4 w-56" />
+            </div>
+          ) : effectiveParams ? (
+            <div className="space-y-1.5 border-t border-line pt-4 text-sm text-ink">
+              <div className="flex items-baseline justify-between gap-3">
+                <span>
+                  Delivery takes{" "}
+                  <span className="num-tabular font-semibold">
+                    {effectiveParams.leadTimeDays}
+                  </span>{" "}
+                  {effectiveParams.leadTimeDays === 1 ? "day" : "days"}
+                </span>
+                <span className="text-[length:var(--text-compact)] text-muted">
+                  {effectiveParams.source === "store"
+                    ? "Store setting"
+                    : "Default setting"}
+                </span>
+              </div>
+              <div className="flex items-baseline justify-between gap-3">
+                <span>
+                  Shelf life{" "}
+                  <span className="num-tabular font-semibold">
+                    {effectiveParams.shelfLifeDays}
+                  </span>{" "}
+                  {effectiveParams.shelfLifeDays === 1 ? "day" : "days"}
+                </span>
+                <span className="text-[length:var(--text-compact)] text-muted">
+                  {effectiveParams.source === "store"
+                    ? "Store setting"
+                    : "Default setting"}
+                </span>
+              </div>
+              <div className="flex items-baseline justify-between gap-3">
+                <span>
+                  Ordered in multiples of{" "}
+                  <span className="num-tabular font-semibold">
+                    {effectiveParams.orderMultiple}
+                  </span>
+                </span>
+                <span className="text-[length:var(--text-compact)] text-muted">
+                  {effectiveParams.source === "store"
+                    ? "Store setting"
+                    : "Default setting"}
+                </span>
+              </div>
+            </div>
+          ) : null}
 
           <div className="border-t border-line pt-4">
             <button
@@ -489,7 +554,7 @@ export function RecommendationSheet({
                 </Button>
                 <Button
                   type="submit"
-                  variant="destructive"
+                  variant="reject"
                   disabled={submitting}
                 >
                   {submitting ? "Rejecting..." : "Confirm reject"}
@@ -502,7 +567,7 @@ export function RecommendationSheet({
         {canAct && recommendation.status === "pending" && mode === "view" ? (
           <SheetFooter>
             <Button
-              variant="destructive"
+              variant="reject"
               onClick={enterRejectMode}
               disabled={submitting}
             >

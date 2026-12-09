@@ -43,6 +43,7 @@ import {
   addDaysIso,
   formatBusinessDate,
   formatShortDate,
+  productLabel,
 } from "@/lib/format";
 import type {
   DashboardSummary,
@@ -156,7 +157,9 @@ export function ForecastsView() {
       try {
         const items = await fetchStoreRecommendations(selectedStoreId!);
         if (!active) return;
-        items.sort((a, b) => a.product.name.localeCompare(b.product.name));
+        items.sort((a, b) =>
+          productLabel(a.product).localeCompare(productLabel(b.product))
+        );
         setStorePairs(items);
 
         const parsedUrlProduct = initialUrlProductRef.current
@@ -185,6 +188,7 @@ export function ForecastsView() {
     if (!q) return storePairs;
     return storePairs.filter(
       (item) =>
+        productLabel(item.product).toLowerCase().includes(q) ||
         item.product.name.toLowerCase().includes(q) ||
         item.product.sku.toLowerCase().includes(q)
     );
@@ -196,6 +200,7 @@ export function ForecastsView() {
     const matches = q
       ? storePairs.filter(
           (item) =>
+            productLabel(item.product).toLowerCase().includes(q) ||
             item.product.name.toLowerCase().includes(q) ||
             item.product.sku.toLowerCase().includes(q)
         )
@@ -266,7 +271,7 @@ export function ForecastsView() {
   const productLabelMap = React.useMemo(() => {
     const map = new Map<string, string>();
     for (const p of storePairs) {
-      map.set(String(p.productId), `${p.product.name} (${p.product.sku})`);
+      map.set(String(p.productId), productLabel(p.product));
     }
     return map;
   }, [storePairs]);
@@ -412,7 +417,7 @@ export function ForecastsView() {
                       key={item.productId}
                       value={String(item.productId)}
                     >
-                      {item.product.name} ({item.product.sku})
+                      {productLabel(item.product)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -433,7 +438,7 @@ export function ForecastsView() {
             <>
               <section className="space-y-4">
                 <ForecastChart
-                  title={`${activePair.product.name} (${activePair.product.sku}), ${activePair.store.name}`}
+                  title={`${productLabel(activePair.product)}, ${activePair.store.name}`}
                   data={chartData}
                   businessDateLabel={businessDateShort}
                 />
@@ -496,13 +501,13 @@ export function ForecastsView() {
                           {formatBusinessDate(fc.targetDate)}
                         </TableCell>
                         <TableCell>
-                          <NumberCell value={Number(fc.p10)} />
+                          <NumberCell value={Number(fc.p10)} fixedDecimals={1} />
                         </TableCell>
                         <TableCell className="font-semibold">
-                          <NumberCell value={Number(fc.p50)} />
+                          <NumberCell value={Number(fc.p50)} fixedDecimals={1} />
                         </TableCell>
                         <TableCell>
-                          <NumberCell value={Number(fc.p90)} />
+                          <NumberCell value={Number(fc.p90)} fixedDecimals={1} />
                         </TableCell>
                       </TableRow>
                     ))}

@@ -32,6 +32,11 @@ import {
 } from "@/components/ui/tooltip";
 import { useToast } from "@/components/ui/toast";
 import { formatApiError, proxyFetch } from "@/lib/api";
+import {
+  familyLabel,
+  isSkuInProductLabel,
+  productLabel,
+} from "@/lib/format";
 import type {
   BulkApproveResponse,
   DashboardSummary,
@@ -390,14 +395,16 @@ export function RecommendationsView() {
             >
               <SelectTrigger>
                 <SelectValue>
-                  {(v: string) => (v === "all" ? "All families" : v)}
+                  {(v: string) =>
+                    v === "all" ? "All families" : familyLabel(v)
+                  }
                 </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All families</SelectItem>
                 {families.map((fam) => (
                   <SelectItem key={fam} value={fam}>
-                    {fam}
+                    {familyLabel(fam)}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -670,7 +677,7 @@ export function RecommendationsView() {
                         >
                           {row.status === "pending" ? (
                             <Checkbox
-                              aria-label={`Select ${row.product.name} at ${row.store.name}`}
+                              aria-label={`Select ${productLabel(row.product)} at ${row.store.name}`}
                               checked={selectedIds.has(row.id)}
                               onCheckedChange={(checked) =>
                                 toggleRowSelection(row.id, Boolean(checked))
@@ -684,21 +691,29 @@ export function RecommendationsView() {
                       </TableCell>
                       <TableCell className="min-w-[180px] px-2.5">
                         <div className="font-medium text-ink">
-                          {row.product.name}
+                          {productLabel(row.product)}
                         </div>
-                        <div className="num-tabular text-xs text-muted">
-                          SKU {row.product.sku}
-                        </div>
+                        {!isSkuInProductLabel(row.product) ? (
+                          <div className="num-tabular text-xs text-muted">
+                            SKU {row.product.sku}
+                          </div>
+                        ) : null}
                       </TableCell>
                       <TableCell className="px-2.5">
-                        <NumberCell value={Number(row.usableStock)} />
+                        <NumberCell
+                          value={Number(row.usableStock)}
+                          fixedDecimals={1}
+                        />
                       </TableCell>
                       <TableCell className="px-2.5">
                         <Tooltip>
                           <TooltipTrigger
                             render={
                               <span className="block cursor-help">
-                                <NumberCell value={row.coverDemandP50} />
+                                <NumberCell
+                                  value={row.coverDemandP50}
+                                  fixedDecimals={1}
+                                />
                               </span>
                             }
                           />
@@ -727,11 +742,12 @@ export function RecommendationsView() {
                       </TableCell>
                       <TableCell className="px-2.5">
                         <div className="font-semibold">
-                          <NumberCell value={displayQty} />
+                          <NumberCell value={displayQty} fixedDecimals={0} />
                         </div>
                         {wasChanged ? (
                           <div className="num-tabular text-right text-xs text-muted">
-                            Changed from {formatNumber(recommendedQty)}
+                            Changed from{" "}
+                            {formatNumber(recommendedQty, { fixedDecimals: 0 })}
                           </div>
                         ) : null}
                       </TableCell>
