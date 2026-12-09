@@ -44,6 +44,7 @@ import {
   formatBusinessDate,
   formatShortDate,
   productLabel,
+  storeLabel,
 } from "@/lib/format";
 import type {
   DashboardSummary,
@@ -263,7 +264,7 @@ export function ForecastsView() {
   const storeLabelMap = React.useMemo(() => {
     const map = new Map<string, string>();
     for (const s of stores) {
-      map.set(String(s.id), `${s.name} (${s.code})`);
+      map.set(String(s.id), storeLabel(s));
     }
     return map;
   }, [stores]);
@@ -325,7 +326,7 @@ export function ForecastsView() {
     <div className="max-w-[1120px] space-y-8 pb-12">
       <PageHeader
         title="Forecasts"
-        description="Review 60-day actual sales, 7-day demand expectations, and operating parameters for each store and item."
+        description="See recent sales, the next 7 days of expected demand, and ordering rules for each item."
       />
 
       {initLoading ? (
@@ -375,7 +376,7 @@ export function ForecastsView() {
                 <SelectContent>
                   {stores.map((s) => (
                     <SelectItem key={s.id} value={String(s.id)}>
-                      {s.name} ({s.code})
+                      {storeLabel(s)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -438,7 +439,7 @@ export function ForecastsView() {
             <>
               <section className="space-y-4">
                 <ForecastChart
-                  title={`${productLabel(activePair.product)}, ${activePair.store.name}`}
+                  title={`${productLabel(activePair.product)}, ${storeLabel(activePair.store)}`}
                   data={chartData}
                   businessDateLabel={businessDateShort}
                 />

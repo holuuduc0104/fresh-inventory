@@ -15,6 +15,7 @@ import { formatNumber } from "@/components/shared/number-cell";
 
 interface StockGaugeProps extends StockGaugeInput {
   variant?: "compact" | "large";
+  responsiveCompact?: boolean;
   className?: string;
 }
 
@@ -26,6 +27,7 @@ function StockGauge({
   demandP90,
   orderUpTo,
   variant = "compact",
+  responsiveCompact = false,
   className,
 }: StockGaugeProps) {
   const patternId = React.useId();
@@ -69,17 +71,19 @@ function StockGauge({
               aria-label={geometry.ariaLabel}
               className={cn(
                 "inline-flex items-center rounded-[var(--radius-control)] outline-none focus-visible:outline-2 focus-visible:outline-kale focus-visible:outline-offset-2",
+                responsiveCompact ? "w-[140px] xl:w-[180px]" : "w-[180px]",
                 className
               )}
             />
           }
         >
           <svg
-            width={width}
+            width={responsiveCompact ? undefined : width}
             height={height}
             viewBox={`0 0 ${width} ${height}`}
+            preserveAspectRatio="xMidYMid meet"
             aria-hidden="true"
-            className="block"
+            className={cn("block", responsiveCompact ? "h-[20px] w-full" : "")}
           >
             <line
               x1={82}
@@ -108,12 +112,18 @@ function StockGauge({
 
   const svgElement = (
     <svg
-      width={isLarge ? "100%" : width}
+      width={isLarge || responsiveCompact ? "100%" : width}
       height={height}
       viewBox={`0 0 ${width} ${height}`}
-      preserveAspectRatio={isLarge ? "xMinYMid meet" : undefined}
+      preserveAspectRatio={
+        isLarge
+          ? "xMinYMid meet"
+          : responsiveCompact
+            ? "xMidYMid meet"
+            : undefined
+      }
       aria-hidden="true"
-      className="block"
+      className={cn("block", responsiveCompact && !isLarge ? "h-[20px] w-full" : "")}
     >
       <defs>
         <pattern
@@ -244,6 +254,7 @@ function StockGauge({
               aria-label={geometry.ariaLabel}
               className={cn(
                 "inline-flex items-center rounded-[var(--radius-control)] outline-none focus-visible:outline-2 focus-visible:outline-kale focus-visible:outline-offset-2",
+                responsiveCompact ? "w-[140px] xl:w-[180px]" : "w-[180px]",
                 className
               )}
             />

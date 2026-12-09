@@ -169,19 +169,19 @@ function ForecastChart({
                 />
               ) : null}
               <Area
-                type="monotone"
+                type="linear"
                 dataKey="band"
                 {...CHART_LINE_STYLES.band}
                 connectNulls={false}
               />
               <Line
-                type="monotone"
+                type="linear"
                 dataKey="actual"
                 {...CHART_LINE_STYLES.history}
                 connectNulls={false}
               />
               <Line
-                type="monotone"
+                type="linear"
                 dataKey="p50"
                 {...CHART_LINE_STYLES.p50}
                 connectNulls={false}

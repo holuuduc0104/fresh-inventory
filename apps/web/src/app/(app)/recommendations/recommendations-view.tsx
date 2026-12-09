@@ -34,8 +34,10 @@ import { useToast } from "@/components/ui/toast";
 import { formatApiError, proxyFetch } from "@/lib/api";
 import {
   familyLabel,
-  isSkuInProductLabel,
   productLabel,
+  productTableParts,
+  storeLabel,
+  storeShortLabel,
 } from "@/lib/format";
 import type {
   BulkApproveResponse,
@@ -215,7 +217,7 @@ export function RecommendationsView() {
     const map = new Map<string, string>();
     map.set("all", "All stores");
     for (const s of stores) {
-      map.set(String(s.id), s.name);
+      map.set(String(s.id), storeLabel(s));
     }
     return map;
   }, [stores]);
@@ -354,7 +356,7 @@ export function RecommendationsView() {
 
       {/* Filter bar */}
       <div className="border border-line bg-paper p-4">
-        <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-5">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
           <Field>
             <FieldLabel>Store</FieldLabel>
             <Select
@@ -375,7 +377,7 @@ export function RecommendationsView() {
                 <SelectItem value="all">All stores</SelectItem>
                 {stores.map((s) => (
                   <SelectItem key={s.id} value={String(s.id)}>
-                    {s.name}
+                    {storeLabel(s)}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -617,30 +619,34 @@ export function RecommendationsView() {
               <thead className="bg-paper">
                 <tr>
                   {canAct ? (
-                    <th className="sticky top-0 z-10 h-10 w-10 border-b border-line bg-paper px-2" />
+                    <th className="sticky top-0 z-10 h-10 w-9 border-b border-line bg-paper px-2 max-lg:left-0 max-lg:z-20" />
                   ) : null}
-                  <th className="sticky top-0 z-10 h-10 border-b border-line bg-paper px-2.5 text-left align-middle whitespace-nowrap">
+                  <th className="sticky top-0 z-10 h-10 border-b border-line bg-paper px-2 text-left align-middle whitespace-nowrap">
                     {renderSortHeader("Store", "store")}
                   </th>
-                  <th className="sticky top-0 z-10 h-10 min-w-[180px] border-b border-line bg-paper px-2.5 text-left align-middle whitespace-nowrap">
+                  <th
+                    className={`sticky top-0 z-10 h-10 border-b border-line bg-paper px-2 text-left align-middle whitespace-nowrap max-lg:z-20 ${
+                      canAct ? "max-lg:left-9" : "max-lg:left-0"
+                    }`}
+                  >
                     {renderSortHeader("Product", "product")}
                   </th>
-                  <th className="sticky top-0 z-10 h-10 border-b border-line bg-paper px-2.5 text-right align-middle whitespace-nowrap">
+                  <th className="sticky top-0 z-10 h-10 border-b border-line bg-paper px-2 text-right align-middle whitespace-nowrap">
                     {renderSortHeader("In stock", "in_stock", true)}
                   </th>
-                  <th className="sticky top-0 z-10 h-10 border-b border-line bg-paper px-2.5 text-right align-middle text-[length:var(--text-compact)] font-medium text-muted whitespace-nowrap">
+                  <th className="sticky top-0 z-10 hidden h-10 border-b border-line bg-paper px-2 text-right align-middle text-[length:var(--text-compact)] font-medium text-muted whitespace-nowrap xl:table-cell">
                     Expected demand
                   </th>
-                  <th className="sticky top-0 z-10 h-10 border-b border-line bg-paper px-2.5 text-left align-middle text-[length:var(--text-compact)] font-medium text-muted whitespace-nowrap">
+                  <th className="sticky top-0 z-10 h-10 border-b border-line bg-paper px-2 text-left align-middle text-[length:var(--text-compact)] font-medium text-muted whitespace-nowrap">
                     Stock vs demand
                   </th>
-                  <th className="sticky top-0 z-10 h-10 border-b border-line bg-paper px-2.5 text-right align-middle whitespace-nowrap">
+                  <th className="sticky top-0 z-10 h-10 border-b border-line bg-paper px-2 text-right align-middle whitespace-nowrap">
                     {renderSortHeader("Suggested order", "suggested_order", true)}
                   </th>
-                  <th className="sticky top-0 z-10 h-10 border-b border-line bg-paper px-2.5 text-left align-middle whitespace-nowrap">
+                  <th className="sticky top-0 z-10 h-10 border-b border-line bg-paper px-2 text-left align-middle whitespace-nowrap">
                     {renderSortHeader("Flag", "risk_flag")}
                   </th>
-                  <th className="sticky top-0 z-10 h-10 border-b border-line bg-paper px-2.5 text-left align-middle whitespace-nowrap">
+                  <th className="sticky top-0 z-10 h-10 border-b border-line bg-paper px-2 text-left align-middle whitespace-nowrap">
                     {renderSortHeader("Status", "status")}
                   </th>
                 </tr>
@@ -659,12 +665,15 @@ export function RecommendationsView() {
                       : row.status === "approved"
                         ? "approved"
                         : "pending";
+                  const fullStoreName = storeLabel(row.store);
+                  const shortStoreName = storeShortLabel(row.store);
+                  const productParts = productTableParts(row.product);
 
                   return (
                     <TableRow
                       key={row.id}
                       selected={isRowOpen}
-                      className="cursor-pointer"
+                      className="h-[52px] cursor-pointer"
                       onClick={() => {
                         setActiveRecId(row.id);
                         setSheetOpen(true);
@@ -672,12 +681,12 @@ export function RecommendationsView() {
                     >
                       {canAct ? (
                         <TableCell
-                          className="w-10 px-2"
+                          className="w-9 px-2 py-1.5 max-lg:sticky max-lg:left-0 max-lg:z-10 max-lg:bg-paper group-hover:max-lg:bg-row-hover group-data-[selected=true]:max-lg:bg-kale-soft"
                           onClick={(e) => e.stopPropagation()}
                         >
                           {row.status === "pending" ? (
                             <Checkbox
-                              aria-label={`Select ${productLabel(row.product)} at ${row.store.name}`}
+                              aria-label={`Select ${productLabel(row.product)} at ${fullStoreName}`}
                               checked={selectedIds.has(row.id)}
                               onCheckedChange={(checked) =>
                                 toggleRowSelection(row.id, Boolean(checked))
@@ -686,26 +695,41 @@ export function RecommendationsView() {
                           ) : null}
                         </TableCell>
                       ) : null}
-                      <TableCell className="px-2.5 text-[length:var(--text-compact)] text-ink whitespace-nowrap">
-                        {row.store.name}
+                      <TableCell className="px-2 py-1.5 text-[length:var(--text-compact)] text-ink whitespace-nowrap">
+                        {shortStoreName !== fullStoreName ? (
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={
+                                <span className="cursor-default">
+                                  {shortStoreName}
+                                </span>
+                              }
+                            />
+                            <TooltipContent>{fullStoreName}</TooltipContent>
+                          </Tooltip>
+                        ) : (
+                          shortStoreName
+                        )}
                       </TableCell>
-                      <TableCell className="min-w-[180px] px-2.5">
-                        <div className="font-medium text-ink">
-                          {productLabel(row.product)}
+                      <TableCell
+                        className={`px-2 py-1.5 max-lg:sticky max-lg:z-10 max-lg:bg-paper group-hover:max-lg:bg-row-hover group-data-[selected=true]:max-lg:bg-kale-soft ${
+                          canAct ? "max-lg:left-9" : "max-lg:left-0"
+                        }`}
+                      >
+                        <div className="font-medium leading-tight text-ink whitespace-nowrap">
+                          {productParts.title}
                         </div>
-                        {!isSkuInProductLabel(row.product) ? (
-                          <div className="num-tabular text-xs text-muted">
-                            SKU {row.product.sku}
-                          </div>
-                        ) : null}
+                        <div className="text-xs leading-tight text-muted whitespace-nowrap">
+                          {productParts.subtitle}
+                        </div>
                       </TableCell>
-                      <TableCell className="px-2.5">
+                      <TableCell className="px-2 py-1.5 whitespace-nowrap">
                         <NumberCell
                           value={Number(row.usableStock)}
                           fixedDecimals={1}
                         />
                       </TableCell>
-                      <TableCell className="px-2.5">
+                      <TableCell className="hidden px-2 py-1.5 whitespace-nowrap xl:table-cell">
                         <Tooltip>
                           <TooltipTrigger
                             render={
@@ -728,10 +752,11 @@ export function RecommendationsView() {
                         </Tooltip>
                       </TableCell>
                       <TableCell
-                        className="px-2.5"
+                        className="px-2 py-1.5"
                         onClick={(e) => e.stopPropagation()}
                       >
                         <StockGauge
+                          responsiveCompact
                           inStock={Number(row.usableStock)}
                           suggestedOrder={displayQty}
                           demandP10={row.coverDemandP10}
@@ -740,7 +765,7 @@ export function RecommendationsView() {
                           orderUpTo={Number(row.orderUpToLevel)}
                         />
                       </TableCell>
-                      <TableCell className="px-2.5">
+                      <TableCell className="px-2 py-1.5 whitespace-nowrap">
                         <div className="font-semibold">
                           <NumberCell value={displayQty} fixedDecimals={0} />
                         </div>
@@ -751,10 +776,10 @@ export function RecommendationsView() {
                           </div>
                         ) : null}
                       </TableCell>
-                      <TableCell className="px-2.5">
+                      <TableCell className="px-2 py-1.5 whitespace-nowrap">
                         <FlagMark flag={row.riskFlag} />
                       </TableCell>
-                      <TableCell className="px-2.5">
+                      <TableCell className="px-2 py-1.5 whitespace-nowrap">
                         <StatusText status={statusLabel} />
                       </TableCell>
                     </TableRow>

@@ -28,7 +28,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { ApiError, formatApiError, proxyFetch } from "@/lib/api";
-import { productLabel } from "@/lib/format";
+import { productLabel, storeLabel } from "@/lib/format";
 import type {
   EffectiveProductParameters,
   RecommendationItem,
@@ -282,7 +282,7 @@ export function RecommendationSheet({
       <SheetContent>
         <SheetHeader>
           <SheetTitle>{productLabel(recommendation.product)}</SheetTitle>
-          <SheetDescription>{recommendation.store.name}</SheetDescription>
+          <SheetDescription>{storeLabel(recommendation.store)}</SheetDescription>
         </SheetHeader>
 
         <SheetBody className="space-y-6">
