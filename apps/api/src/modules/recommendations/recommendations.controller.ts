@@ -2,16 +2,20 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
+  HttpStatus,
   Inject,
   Param,
   ParseIntPipe,
   Patch,
+  Post,
   Query,
   Req,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { UserRole } from '@prisma/client';
 import { Roles } from '../../common/decorators/roles.decorator.js';
+import { BulkApproveRecommendationsDto } from './dto/bulk-approve-recommendations.dto.js';
 import { EditRecommendationDto } from './dto/edit-recommendation.dto.js';
 import { QueryRecommendationsDto } from './dto/query-recommendations.dto.js';
 import { RejectRecommendationDto } from './dto/reject-recommendation.dto.js';
@@ -34,6 +38,16 @@ export class RecommendationsController {
   @Get(':id')
   findOne(@Param('id', ParseIntPipe) id: number) {
     return this.recommendationsService.findOne(id);
+  }
+
+  @Post('bulk-approve')
+  @HttpCode(HttpStatus.OK)
+  @Roles(UserRole.admin, UserRole.inventory_manager)
+  bulkApprove(
+    @Body() dto: BulkApproveRecommendationsDto,
+    @Req() req: { user: { id: number } },
+  ) {
+    return this.recommendationsService.bulkApprove(dto.ids, req.user.id);
   }
 
   @Patch(':id/approve')

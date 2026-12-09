@@ -263,7 +263,14 @@ describe('Forecast Runs & Read APIs (e2e with ML stub)', () => {
       .set('Authorization', `Bearer ${purchasingToken}`)
       .expect(200);
     expect(recDetail.body.explanation).toContain('Expected demand over the next');
-    expect(recDetail.body.explanation).toContain('Order-up-to level');
+    expect(recDetail.body.explanation).toContain('likely range');
+    expect(recDetail.body.explanation).toContain('In stock');
+    expect(recDetail.body.explanation).toContain('Target stock level');
+    expect(recDetail.body.explanation).toContain(
+      'The target level includes a safety adjustment calibrated on historical data, so it can be below expected demand.',
+    );
+    expect(recDetail.body.explanation).not.toContain('P10-P90');
+    expect(recDetail.body.explanation).not.toContain('Order-up-to');
     expect(recDetail.body.forecasts).toHaveLength(7);
 
     // GET /sales-history valid + > 400 days returns 400
