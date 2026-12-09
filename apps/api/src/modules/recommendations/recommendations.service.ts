@@ -95,6 +95,7 @@ export class RecommendationsService {
           product: { select: { id: true, sku: true, name: true, category: true } },
           decidedByUser: { select: { id: true, name: true, email: true } },
           editedByUser: { select: { id: true, name: true, email: true } },
+          purchaseOrderItem: { select: { purchaseOrderId: true } },
         },
       }),
       this.prisma.replenishmentRecommendation.count({ where }),
@@ -142,12 +143,14 @@ export class RecommendationsService {
       });
     }
 
-    const items = rawItems.map((rec) => {
+    const items = rawItems.map(({ purchaseOrderItem, ...rec }) => {
+      const purchase_order_id = purchaseOrderItem?.purchaseOrderId ?? null;
       const pairForecasts = forecastsByPair.get(`${rec.storeId}|${rec.productId}`) ?? [];
       const cover = pairForecasts.filter((f) => f.horizonDays <= rec.coverDays);
       if (cover.length === 0) {
         return {
           ...rec,
+          purchase_order_id,
           coverDemandP10: null,
           coverDemandP50: null,
           coverDemandP90: null,
@@ -158,6 +161,7 @@ export class RecommendationsService {
       const p90Sum = cover.reduce((acc, f) => acc + f.p90, 0);
       return {
         ...rec,
+        purchase_order_id,
         coverDemandP10: Number(p10Sum.toFixed(3)),
         coverDemandP50: Number(p50Sum.toFixed(3)),
         coverDemandP90: Number(p90Sum.toFixed(3)),
@@ -168,18 +172,21 @@ export class RecommendationsService {
   }
 
   async findOne(id: number) {
-    const rec = await this.prisma.replenishmentRecommendation.findUnique({
+    const rawRec = await this.prisma.replenishmentRecommendation.findUnique({
       where: { id },
       include: {
         store: { select: { id: true, code: true, name: true } },
         product: { select: { id: true, sku: true, name: true, category: true } },
         decidedByUser: { select: { id: true, name: true, email: true } },
         editedByUser: { select: { id: true, name: true, email: true } },
+        purchaseOrderItem: { select: { purchaseOrderId: true } },
       },
     });
-    if (!rec) {
+    if (!rawRec) {
       throw new NotFoundException(`ReplenishmentRecommendation ${id} not found`);
     }
+    const { purchaseOrderItem, ...rec } = rawRec;
+    const purchase_order_id = purchaseOrderItem?.purchaseOrderId ?? null;
 
     const forecasts = await this.prisma.demandForecast.findMany({
       where: {
@@ -206,6 +213,7 @@ export class RecommendationsService {
 
     return {
       ...rec,
+      purchase_order_id,
       coverDemandP10,
       coverDemandP50,
       coverDemandP90,

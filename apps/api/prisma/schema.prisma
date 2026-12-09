@@ -16,6 +16,7 @@ enum UserRole {
 enum PurchaseOrderStatus {
   draft
   submitted
+  ordered
   partially_received
   received
   cancelled
@@ -88,6 +89,7 @@ model Store {
   purchaseOrders             PurchaseOrder[]
   demandForecasts            DemandForecast[]
   replenishmentRecommendations ReplenishmentRecommendation[]
+  dailyClosings              DailyClosing[]
 
   @@map("stores")
 }
@@ -109,6 +111,7 @@ model Product {
   purchaseOrderItems         PurchaseOrderItem[]
   demandForecasts            DemandForecast[]
   replenishmentRecommendations ReplenishmentRecommendation[]
+  dailyClosings              DailyClosing[]
 
   @@index([category])
   @@map("products")
@@ -321,6 +324,29 @@ model ReplenishmentRecommendation {
   @@index([decidedBy])
   @@index([editedBy])
   @@map("replenishment_recommendations")
+}
+
+model DailyClosing {
+  id             Int      @id @default(autoincrement()) @db.UnsignedInt
+  businessDate   DateTime @map("business_date") @db.Date
+  storeId        Int      @map("store_id") @db.UnsignedInt
+  productId      Int      @map("product_id") @db.UnsignedInt
+  salesUnits     Decimal  @map("sales_units") @db.Decimal(12, 3)
+  fulfilledUnits Decimal  @map("fulfilled_units") @db.Decimal(12, 3)
+  lostUnits      Decimal  @map("lost_units") @db.Decimal(12, 3)
+  expiredUnits   Decimal  @map("expired_units") @db.Decimal(12, 3)
+  receivedUnits  Decimal  @map("received_units") @db.Decimal(12, 3)
+  closingStock   Decimal  @map("closing_stock") @db.Decimal(12, 3)
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  store   Store   @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@unique([businessDate, storeId, productId])
+  @@index([businessDate])
+  @@index([storeId])
+  @@index([productId])
+  @@map("daily_closings")
 }
 
 model SystemSetting {

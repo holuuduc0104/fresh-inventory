@@ -1,11 +1,13 @@
 import crypto from 'node:crypto';
 import {
   BadRequestException,
+  ConflictException,
   Inject,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, PurchaseOrderStatus } from '@prisma/client';
+import { ZERO, round3, toDecimal, toNum3 } from '../../common/utils/decimal.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { ProductParametersService } from '../product-parameters/product-parameters.service.js';
 import { BusinessDateService } from '../system/business-date.service.js';
@@ -66,9 +68,11 @@ export class InventoryService {
 
     return this.prisma.$transaction(async (tx) => {
       const created = [];
+      const affectedPoIds = new Set<number>();
 
       for (const item of items) {
-        if (item.quantity <= 0) {
+        const qtyDec = round3(toDecimal(item.quantity));
+        if (qtyDec.lte(ZERO)) {
           throw new BadRequestException('Quantity must be greater than 0');
         }
 
@@ -80,12 +84,45 @@ export class InventoryService {
         if (item.purchase_order_item_id !== undefined) {
           const poItem = await tx.purchaseOrderItem.findUnique({
             where: { id: item.purchase_order_item_id },
+            include: { purchaseOrder: true },
           });
           if (!poItem) {
             throw new NotFoundException(
               `PurchaseOrderItem ${item.purchase_order_item_id} not found`,
             );
           }
+          if (
+            poItem.purchaseOrder.storeId !== item.store_id ||
+            poItem.productId !== item.product_id
+          ) {
+            throw new BadRequestException(
+              `PurchaseOrderItem ${item.purchase_order_item_id} does not match store ${item.store_id} and product ${item.product_id}`,
+            );
+          }
+          if (
+            poItem.purchaseOrder.status !== PurchaseOrderStatus.ordered &&
+            poItem.purchaseOrder.status !== PurchaseOrderStatus.partially_received
+          ) {
+            throw new ConflictException(
+              `Cannot receive against purchase order ${poItem.purchaseOrderId} with status ${poItem.purchaseOrder.status}`,
+            );
+          }
+
+          const remaining = round3(
+            toDecimal(poItem.quantity).sub(toDecimal(poItem.receivedQuantity)),
+          );
+          if (qtyDec.gt(remaining)) {
+            throw new BadRequestException(
+              `Quantity ${toNum3(qtyDec)} exceeds remaining quantity ${toNum3(remaining)} on purchase order item ${poItem.id}`,
+            );
+          }
+
+          const nextReceived = round3(toDecimal(poItem.receivedQuantity).add(qtyDec));
+          await tx.purchaseOrderItem.update({
+            where: { id: poItem.id },
+            data: { receivedQuantity: nextReceived },
+          });
+          affectedPoIds.add(poItem.purchaseOrderId);
         }
 
         const receivedAt = item.received_date ? parseUtcDate(item.received_date) : today;
@@ -113,8 +150,8 @@ export class InventoryService {
             storeId: item.store_id,
             productId: item.product_id,
             batchCode,
-            quantityReceived: item.quantity,
-            quantityOnHand: item.quantity,
+            quantityReceived: qtyDec,
+            quantityOnHand: qtyDec,
             receivedAt,
             expiryDate,
             purchaseOrderItemId: item.purchase_order_item_id ?? null,
@@ -126,6 +163,24 @@ export class InventoryService {
           ...batch,
           expiry_source: expirySource,
           parameter_source: effectiveParams.source,
+        });
+      }
+
+      for (const poId of affectedPoIds) {
+        const poItems = await tx.purchaseOrderItem.findMany({
+          where: { purchaseOrderId: poId },
+          select: { quantity: true, receivedQuantity: true },
+        });
+        const allReceived = poItems.every((it) =>
+          toDecimal(it.receivedQuantity).gte(toDecimal(it.quantity)),
+        );
+        await tx.purchaseOrder.update({
+          where: { id: poId },
+          data: {
+            status: allReceived
+              ? PurchaseOrderStatus.received
+              : PurchaseOrderStatus.partially_received,
+          },
         });
       }
 
@@ -146,7 +201,7 @@ export class InventoryService {
       ...(query.expiring_within_days !== undefined
         ? {
             expiryDate: {
-              gte: today,
+              gt: today,
               lte: addDaysUtc(today, query.expiring_within_days),
             },
           }
@@ -224,7 +279,7 @@ export class InventoryService {
       const qty = Number(b.quantityOnHand);
       entry.batch_count += 1;
 
-      if (b.expiryDate.getTime() < today.getTime()) {
+      if (b.expiryDate.getTime() <= today.getTime()) {
         entry.expired_on_shelf_quantity += qty;
       } else {
         entry.usable_quantity += qty;

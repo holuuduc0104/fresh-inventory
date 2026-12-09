@@ -1,9 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
   ForecastRunStatus,
+  Prisma,
+  PurchaseOrderStatus,
   RecommendationStatus,
   RiskFlag,
 } from '@prisma/client';
+import { ZERO, toDecimal, toNum3 } from '../../common/utils/decimal.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { BusinessDateService } from '../system/business-date.service.js';
 
@@ -26,21 +29,95 @@ export class DashboardService {
     const businessDateStr = businessDate.toISOString().slice(0, 10);
     const soonLimit = addDaysUtc(businessDate, 2);
 
-    const [latestSucceeded, runningRun, batches] = await Promise.all([
-      this.prisma.forecastRun.findFirst({
-        where: { status: ForecastRunStatus.succeeded },
-        orderBy: { id: 'desc' },
-      }),
-      this.prisma.forecastRun.findFirst({
-        where: { status: ForecastRunStatus.running },
-        orderBy: { id: 'desc' },
-        select: { id: true, startedAt: true },
-      }),
-      this.prisma.inventoryBatch.findMany({
-        where: { quantityOnHand: { gt: 0 } },
-        select: { quantityOnHand: true, expiryDate: true },
-      }),
-    ]);
+    const [latestSucceeded, runningRun, batches, latestClosingDateRow, openPoRows] =
+      await Promise.all([
+        this.prisma.forecastRun.findFirst({
+          where: { status: ForecastRunStatus.succeeded },
+          orderBy: { id: 'desc' },
+        }),
+        this.prisma.forecastRun.findFirst({
+          where: { status: ForecastRunStatus.running },
+          orderBy: { id: 'desc' },
+          select: { id: true, startedAt: true },
+        }),
+        this.prisma.inventoryBatch.findMany({
+          where: { quantityOnHand: { gt: 0 } },
+          select: { quantityOnHand: true, expiryDate: true },
+        }),
+        this.prisma.dailyClosing.findFirst({
+          orderBy: { businessDate: 'desc' },
+          select: { businessDate: true },
+        }),
+        this.prisma.purchaseOrder.findMany({
+          where: {
+            status: {
+              in: [PurchaseOrderStatus.ordered, PurchaseOrderStatus.partially_received],
+            },
+          },
+          select: {
+            id: true,
+            items: {
+              select: { quantity: true, receivedQuantity: true },
+            },
+          },
+        }),
+      ]);
+
+    let lastClosing: {
+      business_date: string;
+      sales_units: number;
+      fulfilled_units: number;
+      lost_units: number;
+      expired_units: number;
+      fill_rate: number;
+    } | null = null;
+
+    if (latestClosingDateRow) {
+      const dayClosings = await this.prisma.dailyClosing.findMany({
+        where: { businessDate: latestClosingDateRow.businessDate },
+        select: {
+          salesUnits: true,
+          fulfilledUnits: true,
+          lostUnits: true,
+          expiredUnits: true,
+        },
+      });
+      let sTot = ZERO;
+      let fTot = ZERO;
+      let lTot = ZERO;
+      let eTot = ZERO;
+      for (const r of dayClosings) {
+        sTot = sTot.add(toDecimal(r.salesUnits));
+        fTot = fTot.add(toDecimal(r.fulfilledUnits));
+        lTot = lTot.add(toDecimal(r.lostUnits));
+        eTot = eTot.add(toDecimal(r.expiredUnits));
+      }
+      lastClosing = {
+        business_date: latestClosingDateRow.businessDate.toISOString().slice(0, 10),
+        sales_units: toNum3(sTot),
+        fulfilled_units: toNum3(fTot),
+        lost_units: toNum3(lTot),
+        expired_units: toNum3(eTot),
+        fill_rate: sTot.gt(ZERO)
+          ? Number(fTot.div(sTot).toDecimalPlaces(4).toFixed(4))
+          : 1,
+      };
+    }
+
+    let unitsRemaining = ZERO;
+    for (const po of openPoRows) {
+      for (const it of po.items) {
+        const rem = Prisma.Decimal.max(
+          ZERO,
+          toDecimal(it.quantity).sub(toDecimal(it.receivedQuantity)),
+        );
+        unitsRemaining = unitsRemaining.add(rem);
+      }
+    }
+
+    const staleForecast =
+      !latestSucceeded ||
+      businessDateStr > latestSucceeded.originDate.toISOString().slice(0, 10);
 
     let usableTotal = 0;
     let expiringSoonTotal = 0;
@@ -48,7 +125,7 @@ export class DashboardService {
 
     for (const batch of batches) {
       const qty = Number(batch.quantityOnHand);
-      if (batch.expiryDate.getTime() < businessDate.getTime()) {
+      if (batch.expiryDate.getTime() <= businessDate.getTime()) {
         expiredOnShelfTotal += qty;
       } else {
         usableTotal += qty;
@@ -249,6 +326,12 @@ export class DashboardService {
         usable_total: Number(usableTotal.toFixed(3)),
         expiring_soon_total: Number(expiringSoonTotal.toFixed(3)),
         expired_on_shelf_total: Number(expiredOnShelfTotal.toFixed(3)),
+      },
+      last_closing: lastClosing,
+      stale_forecast: staleForecast,
+      open_purchase_orders: {
+        count: openPoRows.length,
+        units_remaining: toNum3(unitsRemaining),
       },
     };
   }

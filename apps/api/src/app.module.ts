@@ -6,6 +6,7 @@ import { createObserveModule } from '@nestjs/observe';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 import { AuthModule } from './modules/auth/auth.module.js';
+import { DailyClosingsModule } from './modules/daily-closings/daily-closings.module.js';
 import { DashboardModule } from './modules/dashboard/dashboard.module.js';
 import { JwtAuthGuard } from './modules/auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from './modules/auth/guards/roles.guard.js';
@@ -49,6 +50,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     RecommendationsModule,
     DashboardModule,
     PurchaseOrdersModule,
+    DailyClosingsModule,
   ],
   controllers: [AppController],
   providers: [

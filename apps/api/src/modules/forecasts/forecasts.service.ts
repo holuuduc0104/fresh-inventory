@@ -10,9 +10,11 @@ import {
   ForecastRunStatus,
   ForecastTriggerType,
   Prisma,
+  PurchaseOrderStatus,
   RecommendationStatus,
   RiskFlag,
 } from '@prisma/client';
+import { ZERO, toDecimal, toNum3 } from '../../common/utils/decimal.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { ProductParametersService } from '../product-parameters/product-parameters.service.js';
 import { BusinessDateService } from '../system/business-date.service.js';
@@ -106,7 +108,7 @@ export class ForecastsService {
       const modelName = health.model_name || 'lgbm_quantile';
       const modelVersion = health.model_version || 'unknown';
 
-      const [stores, products, unexpiredBatches] = await Promise.all([
+      const [stores, products, unexpiredBatches, openPoItems] = await Promise.all([
         this.prisma.store.findMany({ where: { isActive: true }, orderBy: { id: 'asc' } }),
         this.prisma.product.findMany({
           where: { isActive: true },
@@ -115,7 +117,7 @@ export class ForecastsService {
         this.prisma.inventoryBatch.findMany({
           where: {
             quantityOnHand: { gt: 0 },
-            expiryDate: { gte: businessDate },
+            expiryDate: { gt: businessDate },
           },
           select: {
             storeId: true,
@@ -123,15 +125,42 @@ export class ForecastsService {
             quantityOnHand: true,
           },
         }),
+        this.prisma.purchaseOrderItem.findMany({
+          where: {
+            purchaseOrder: {
+              status: {
+                in: [PurchaseOrderStatus.ordered, PurchaseOrderStatus.partially_received],
+              },
+            },
+          },
+          select: {
+            productId: true,
+            quantity: true,
+            receivedQuantity: true,
+            purchaseOrder: { select: { storeId: true } },
+          },
+        }),
       ]);
 
-      const usableStockByPair = new Map<string, number>();
+      const usableStockByPair = new Map<string, Prisma.Decimal>();
       for (const batch of unexpiredBatches) {
         const key = `${batch.storeId}|${batch.productId}`;
         usableStockByPair.set(
           key,
-          (usableStockByPair.get(key) ?? 0) + Number(batch.quantityOnHand),
+          (usableStockByPair.get(key) ?? ZERO).add(toDecimal(batch.quantityOnHand)),
         );
+      }
+
+      const onOrderByPair = new Map<string, Prisma.Decimal>();
+      for (const item of openPoItems) {
+        const remaining = Prisma.Decimal.max(
+          ZERO,
+          toDecimal(item.quantity).sub(toDecimal(item.receivedQuantity)),
+        );
+        if (remaining.gt(ZERO)) {
+          const key = `${item.purchaseOrder.storeId}|${item.productId}`;
+          onOrderByPair.set(key, (onOrderByPair.get(key) ?? ZERO).add(remaining));
+        }
       }
 
       const storeByCode = new Map<number, { id: number; code: string }>();
@@ -186,16 +215,15 @@ export class ForecastsService {
         for (const entry of resolved) {
           if (!entry) continue;
           const { pair, eff } = entry;
-          const usable = Number(
-            (usableStockByPair.get(`${pair.storeId}|${pair.productId}`) ?? 0).toFixed(3),
-          );
-          orderMultipleByPair.set(`${pair.storeId}|${pair.productId}`, eff.orderMultiple);
+          const pairKey = `${pair.storeId}|${pair.productId}`;
+          const usable = toNum3(usableStockByPair.get(pairKey) ?? ZERO);
+          const onOrder = toNum3(onOrderByPair.get(pairKey) ?? ZERO);
+          orderMultipleByPair.set(pairKey, eff.orderMultiple);
           mlItems.push({
             store_nbr: pair.storeNbr,
             item_nbr: pair.itemNbr,
             usable_stock: usable,
-            // TODO: compute open on_order quantity from purchase_order_items once PO workflow is implemented
-            on_order: 0,
+            on_order: onOrder,
             params: {
               lead_time_days: eff.leadTimeDays,
               shelf_life_days: eff.shelfLifeDays,

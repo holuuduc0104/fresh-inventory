@@ -2,7 +2,7 @@ import 'dotenv/config';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -57,25 +57,42 @@ export function parseCoverDaysArg(argv: string[]): number | null {
   return null;
 }
 
+export function parseSpreadArg(argv: string[]): boolean {
+  return argv.includes('--spread');
+}
+
+function createMulberry32(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 /**
  * Seed idempotent demo inventory batches at business_date using the initial stock rule:
  *   - avg7 = mean of open-day unit_sales in [business_date - 6d .. business_date]
- *   - init_stock = avg7 * (coverDays ?? (lead_time_days + 1))
+ *   - init_stock = avg7 * (coverDays ?? (lead_time_days + 1)) * (spread ? random[0.4, 2.0) : 1)
  *   - expiry_date = business_date + shelf_life_days
  * Demo batches are tagged via batch_code prefix "DEMO-" so re-running replaces only demo batches.
  */
 export async function seedDemoStock(options: {
   coverDays?: number | null;
+  spread?: boolean;
   prisma?: PrismaClient;
 } = {}): Promise<{
   businessDate: string;
   coverDays: number | null;
+  spread: boolean;
   deletedCount: number;
   createdCount: number;
   totalUnits: number;
 }> {
   loadRootEnv();
   const coverDays = options.coverDays ?? null;
+  const spread = options.spread ?? false;
   if (coverDays !== null && (!Number.isFinite(coverDays) || coverDays <= 0)) {
     throw new Error(`Invalid coverDays "${coverDays}": must be a number > 0`);
   }
@@ -148,12 +165,14 @@ export async function seedDemoStock(options: {
       storeId: number;
       productId: number;
       batchCode: string;
-      quantityReceived: number;
-      quantityOnHand: number;
+      quantityReceived: Prisma.Decimal;
+      quantityOnHand: Prisma.Decimal;
       receivedAt: Date;
       expiryDate: Date;
       receivedBy: number | null;
     }> = [];
+
+    const rng = spread ? createMulberry32(42) : null;
 
     for (const s of stores) {
       const openDaysCount = openDaysByStore.get(s.id)?.size ?? 0;
@@ -167,9 +186,13 @@ export async function seedDemoStock(options: {
 
         const sum7 = salesSumBySeries.get(sKey) ?? 0;
         const avg7 = openDaysCount > 0 ? sum7 / openDaysCount : 0;
-        const daysMultiplier = coverDays !== null ? coverDays : eff.leadTimeDays + 1;
-        const initStock = Number((avg7 * daysMultiplier).toFixed(3));
-        if (initStock <= 0) continue;
+        const baseMultiplier = coverDays !== null ? coverDays : eff.leadTimeDays + 1;
+        const spreadFactor = rng ? 0.4 + rng() * 1.6 : 1;
+        const daysMultiplier = baseMultiplier * spreadFactor;
+        const initStockDec = new Prisma.Decimal(avg7)
+          .mul(daysMultiplier)
+          .toDecimalPlaces(3, Prisma.Decimal.ROUND_HALF_UP);
+        if (initStockDec.lte(0)) continue;
 
         const storeMeta = storeById.get(s.id)!;
         const prodMeta = productById.get(p.id)!;
@@ -177,8 +200,8 @@ export async function seedDemoStock(options: {
           storeId: s.id,
           productId: p.id,
           batchCode: `DEMO-${storeMeta.code}-${prodMeta.sku}-${stamp}`,
-          quantityReceived: initStock,
-          quantityOnHand: initStock,
+          quantityReceived: initStockDec,
+          quantityOnHand: initStockDec,
           receivedAt: businessDate,
           expiryDate: addDaysUtc(businessDate, eff.shelfLifeDays),
           receivedBy: adminUser?.id ?? null,
@@ -196,12 +219,17 @@ export async function seedDemoStock(options: {
       return { deletedCount: deleted.count, createdCount: created.count };
     });
 
+    const totalUnitsDec = batchesToCreate.reduce(
+      (acc, b) => acc.add(b.quantityOnHand),
+      new Prisma.Decimal(0),
+    );
     const totalUnits = Number(
-      batchesToCreate.reduce((acc, b) => acc + b.quantityOnHand, 0).toFixed(3),
+      totalUnitsDec.toDecimalPlaces(3, Prisma.Decimal.ROUND_HALF_UP).toFixed(3),
     );
     return {
       businessDate: businessDateStr,
       coverDays,
+      spread,
       deletedCount: result.deletedCount,
       createdCount: result.createdCount,
       totalUnits,
@@ -218,11 +246,13 @@ const isDirectExecution =
   path.resolve(process.argv[1]) === path.resolve(__filename);
 
 if (isDirectExecution) {
-  const coverDays = parseCoverDaysArg(process.argv.slice(2));
-  seedDemoStock({ coverDays })
+  const argv = process.argv.slice(2);
+  const coverDays = parseCoverDaysArg(argv);
+  const spread = parseSpreadArg(argv);
+  seedDemoStock({ coverDays, spread })
     .then((res) => {
       console.log(
-        `Demo stock seeded at business_date=${res.businessDate}, cover_days=${res.coverDays ?? 'default(lead_time+1)'}: deleted=${res.deletedCount}, created=${res.createdCount}, total_units=${res.totalUnits.toFixed(3)}`,
+        `Demo stock seeded at business_date=${res.businessDate}, cover_days=${res.coverDays ?? 'default(lead_time+1)'}, spread=${res.spread}: deleted=${res.deletedCount}, created=${res.createdCount}, total_units=${res.totalUnits.toFixed(3)}`,
       );
     })
     .catch((err) => {
