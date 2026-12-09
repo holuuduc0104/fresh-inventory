@@ -647,7 +647,7 @@ function ShowcaseContent() {
                 </Button>
                 <Dialog>
                   <DialogTrigger
-                    render={<Button variant="destructive">Reject</Button>}
+                    render={<Button variant="reject">Reject</Button>}
                   />
                   <DialogContent>
                     <DialogHeader>
@@ -663,7 +663,7 @@ function ShowcaseContent() {
                       <DialogClose
                         render={
                           <Button
-                            variant="destructive"
+                            variant="reject"
                             onClick={() =>
                               add({
                                 title: "Rejected",
@@ -1044,7 +1044,7 @@ function ShowcaseContent() {
               </SheetBody>
               <SheetFooter>
                 <Button
-                  variant="destructive"
+                  variant="reject"
                   onClick={() => {
                     setSheetOpen(false);
                     add({

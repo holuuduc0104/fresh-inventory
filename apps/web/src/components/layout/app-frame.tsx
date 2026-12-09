@@ -22,6 +22,11 @@ function AuthenticatedShell({ children }: { children: React.ReactNode }) {
   const { user, businessDateFormatted, error, refreshSession, signOut } =
     useSession();
 
+  const roleLabel = user ? formatRoleLabel(user.role) : "";
+  const showSeparateRole =
+    user !== null &&
+    user.name.trim().toLowerCase() !== roleLabel.trim().toLowerCase();
+
   return (
     <AppShell
       navItems={CORE_NAV_ITEMS}
@@ -29,11 +34,11 @@ function AuthenticatedShell({ children }: { children: React.ReactNode }) {
       topBarRight={
         user ? (
           <div className="flex items-center gap-4">
-            <div className="text-[length:var(--text-compact)] text-ink">
+            <div className="flex items-center gap-2 text-[length:var(--text-compact)] text-ink">
               <span className="font-medium">{user.name}</span>
-              <span className="ml-2 text-muted">
-                {formatRoleLabel(user.role)}
-              </span>
+              {showSeparateRole ? (
+                <span className="text-muted">{roleLabel}</span>
+              ) : null}
             </div>
             <Button variant="quiet" size="sm" onClick={() => void signOut()}>
               Sign out

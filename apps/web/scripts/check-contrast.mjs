@@ -67,6 +67,7 @@ const checks = [
   { fg: "paper", bg: "kale-hover", min: 4.5, kind: "text" },
   { fg: "paper", bg: "flag-stockout", min: 4.5, kind: "text" },
   { fg: "flag-stockout", bg: "paper", min: 4.5, kind: "text" },
+  { fg: "flag-stockout", bg: "flag-stockout-soft", min: 4.5, kind: "text" },
   { fg: "flag-expiry", bg: "paper", min: 4.5, kind: "text" },
   { fg: "flag-overstock", bg: "paper", min: 4.5, kind: "text" },
   { fg: "flag-normal", bg: "paper", min: 4.5, kind: "text" },

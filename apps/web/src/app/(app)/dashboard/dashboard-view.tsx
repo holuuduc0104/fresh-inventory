@@ -29,7 +29,7 @@ import {
 } from "@/components/ui/table";
 import { useToast } from "@/components/ui/toast";
 import { ApiError, formatApiError, proxyFetch } from "@/lib/api";
-import { formatBusinessDate, formatDateTime } from "@/lib/format";
+import { familyLabel, formatBusinessDate, formatDateTime } from "@/lib/format";
 import type { DashboardSummary, RunForecastResponse } from "@/types/api";
 
 interface MergedFamilyRow {
@@ -275,7 +275,7 @@ export function DashboardView() {
           ) : null}
 
           {summary.latest_run ? (
-            <section className="space-y-4 border-t border-line pt-8">
+            <section className="space-y-4">
               <div>
                 <h2 className="text-lg font-semibold text-ink">
                   By product family
@@ -320,7 +320,7 @@ export function DashboardView() {
                         }}
                       >
                         <TableCell className="font-medium text-ink">
-                          {row.family}
+                          {familyLabel(row.family)}
                         </TableCell>
                         <TableCell>
                           <div className="flex items-center justify-end gap-3">
@@ -334,7 +334,10 @@ export function DashboardView() {
                               />
                             </div>
                             <div className="w-20">
-                              <NumberCell value={row.suggested_units} />
+                              <NumberCell
+                                value={row.suggested_units}
+                                fixedDecimals={0}
+                              />
                             </div>
                           </div>
                         </TableCell>
@@ -344,18 +347,21 @@ export function DashboardView() {
                               {row.stockout > 0 ? (
                                 <FlagMark
                                   flag="stockout"
+                                  neutralText
                                   label={`${row.stockout} stockout`}
                                 />
                               ) : null}
                               {row.expiry > 0 ? (
                                 <FlagMark
                                   flag="expiry"
+                                  neutralText
                                   label={`${row.expiry} expiry`}
                                 />
                               ) : null}
                               {row.overstock > 0 ? (
                                 <FlagMark
                                   flag="overstock"
+                                  neutralText
                                   label={`${row.overstock} overstock`}
                                 />
                               ) : null}
@@ -372,11 +378,15 @@ export function DashboardView() {
 
           <section className="space-y-4 border-t border-line pt-8">
             <h2 className="text-lg font-semibold text-ink">Stock today</h2>
-            <div className="max-w-[640px] divide-y divide-line border border-line bg-paper">
+            <div className="divide-y divide-line border-y border-line bg-paper">
               <div className="flex items-center justify-between gap-4 px-4 py-3">
                 <span className="text-sm text-ink">In stock and sellable</span>
                 <div className="w-36">
-                  <NumberCell value={summary.stock.usable_total} unit="units" />
+                  <NumberCell
+                    value={summary.stock.usable_total}
+                    fixedDecimals={1}
+                    unit="units"
+                  />
                 </div>
               </div>
               <div className="flex items-center justify-between gap-4 px-4 py-3">
@@ -384,6 +394,7 @@ export function DashboardView() {
                 <div className="w-36">
                   <NumberCell
                     value={summary.stock.expiring_soon_total}
+                    fixedDecimals={1}
                     unit="units"
                   />
                 </div>
@@ -402,6 +413,7 @@ export function DashboardView() {
                 <div className="w-36">
                   <NumberCell
                     value={summary.stock.expired_on_shelf_total}
+                    fixedDecimals={1}
                     unit="units"
                   />
                 </div>

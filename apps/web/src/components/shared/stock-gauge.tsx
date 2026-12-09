@@ -51,7 +51,7 @@ function StockGauge({
         >
           <p className="text-sm font-medium text-muted">No forecast available</p>
           <p className="mt-1 text-xs text-muted">
-            Run a forecast to compute expected demand (P10 to P90) and a suggested order.
+            Run a forecast to compute expected demand, likely demand range, and a suggested order.
           </p>
         </div>
       );

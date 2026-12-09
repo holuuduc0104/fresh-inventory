@@ -20,7 +20,7 @@ function ToastViewport() {
     <ToastPrimitive.Portal>
       <ToastPrimitive.Viewport
         data-slot="toast-viewport"
-        className="fixed right-4 bottom-4 z-50 flex w-full max-w-sm flex-col gap-2 outline-none"
+        className="fixed right-6 bottom-6 z-50 flex w-[calc(100vw-3rem)] max-w-sm flex-col gap-2 outline-none"
       >
         {toasts.map((toast) => {
           const isError = toast.type === "error";
