@@ -17,7 +17,9 @@ Defined as CSS custom properties in [`apps/web/src/app/globals.css`](file:///d:/
 | `--kale-hover` | `#185740` | Primary button hover state | 8.48:1 with `--paper` |
 | `--kale-soft` | `#E9F0ED` | Selected row background, suggested order fill, P10-P90 band | 12.07:1 with `--ink`, 4.63:1 with `--muted` |
 | `--row-hover` | `#F7FAF9` | Table row and quiet button hover | — |
-| `--flag-stockout` | `#C23B3B` | Stockout risk flag and Reject action | 5.27:1 on `--paper` |
+| `--flag-stockout` | `#C23B3B` | Stockout risk flag and Reject outline text | 5.27:1 on `--paper` |
+| `--flag-stockout-soft` | `#FDF3F3` | Hover fill for Reject outline action | 4.84:1 with `--flag-stockout` |
+| `--flag-stockout-border` | `#E5B2B2` | Border for Reject outline action | — |
 | `--flag-expiry` | `#A16A1B` | Expiry risk flag (adjusted from `#B7791F` [3.64:1] to pass 4.5:1 AA text contrast) | 4.57:1 on `--paper` |
 | `--flag-overstock` | `#3D6FA8` | Overstock risk flag | 5.20:1 on `--paper` |
 | `--flag-normal` | `var(--muted)` | Normal risk state | 5.35:1 on `--paper` |
@@ -38,14 +40,15 @@ Defined as CSS custom properties in [`apps/web/src/app/globals.css`](file:///d:/
 
 ## Component Inventory
 
-- **UI primitives (`apps/web/src/components/ui/`)**: `Button`, `Input` (`Field`, `FieldLabel`, `FieldHint`, `FieldError`), `Select`, `Checkbox`, `Table` (`TableHeader`, `TableBody`, `TableRow`, `TableHead`, `TableCell`), `Dialog`, `Sheet`, `ToastProvider` (`useToast`), `Tooltip`, `Skeleton`, `Tabs`.
+- **UI primitives (`apps/web/src/components/ui/`)**: `Button` (`primary`, `secondary`, `quiet`, `reject` outline for reversible Reject actions, and `destructive` reserved strictly for irreversible actions such as deletion — currently unused), `Input` (`Field`, `FieldLabel`, `FieldHint`, `FieldError`), `Select`, `Checkbox`, `Table` (`TableHeader`, `TableBody`, `TableRow`, `TableHead`, `TableCell`), `Dialog`, `Sheet`, `ToastProvider` (`useToast`, positioned 24px from bottom-right viewport edges), `Tooltip`, `Skeleton`, `Tabs`.
 - **Shared domain components (`apps/web/src/components/shared/`)**:
   - `PageHeader`: Title, single-line description, action slot, hairline bottom divider.
-  - `FlagMark`: Geometric shape + text (`Stockout` triangle, `Expiry` diamond, `Overstock` square, `Normal` hollow circle).
+  - `FlagMark`: Geometric shape + text (`Stockout` triangle, `Expiry` diamond, `Overstock` square, `Normal` hollow circle); supports `neutralText` to color only the shape while keeping label text in `--ink`.
   - `StatusText`: Plain typography (`Pending`, `Approved`, `Rejected`) without pill badges.
   - `EmptyState`: Guidance on what to do next and a single action button.
   - `ErrorNotice`: Explains what happened and how to resolve it (`role="alert"`).
-  - `NumberCell`: Right-aligned tabular numbers with at most 1 decimal place by default.
+  - `NumberCell`: Right-aligned tabular numbers with at most 1 decimal place by default, or fixed decimal precision via `fixedDecimals` (`1` for stock/demand, `0` for integer order quantities).
+  - Display formatters (`apps/web/src/lib/format.ts`): `familyLabel(family)` maps raw family codes to sentence-case display labels (`EGGS` -> `Eggs`, `BREAD/BAKERY` -> `Bread and bakery`, etc.) while preserving raw values for API filters; `productLabel(product)` formats `<FAMILY> <SKU>` names as `<Family> item <SKU>` without repeating a redundant SKU subtitle.
   - `StockGauge` (`stock-gauge.tsx`, `stock-gauge-math.ts`): Inline SVG showing `inStock` (solid kale), `suggestedOrder` (kale-soft + kale border + diagonal hatch), `P10-P90` whisker, `P50` dot, and `orderUpTo` tick on a per-row auto-scaled axis (`10%` headroom). Available in `compact` (180×20) and `large` variants.
   - `ForecastChart` (`forecast-chart.tsx`, `lib/chart-theme.ts`): Recharts theme for historical sales (`ink`), `P50` (`kale`), `P10-P90` band (`kale-soft`), vertical dashed `Business date` marker, direct series labels, and token-styled tooltip.
 - **Application shell (`apps/web/src/components/layout/app-shell.tsx`)**: `AppShell` with `232px` left sidebar (active item marked by a `3px` `kale` left bar and `kale-soft` background) and `56px` top bar displaying `"Business date: 18 Jul 2017"`.
