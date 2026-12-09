@@ -87,10 +87,16 @@ function FlagShape({ flag }: { flag: RiskFlag }) {
 interface FlagMarkProps {
   flag: RiskFlag;
   label?: string;
+  neutralText?: boolean;
   className?: string;
 }
 
-function FlagMark({ flag, label, className }: FlagMarkProps) {
+function FlagMark({
+  flag,
+  label,
+  neutralText = false,
+  className,
+}: FlagMarkProps) {
   const meta = FLAG_META[flag];
   return (
     <span
@@ -98,11 +104,13 @@ function FlagMark({ flag, label, className }: FlagMarkProps) {
       data-flag={flag}
       className={cn(
         "inline-flex items-center gap-1.5 text-[length:var(--text-compact)] font-medium whitespace-nowrap",
-        meta.colorClass,
+        neutralText ? "text-ink" : meta.colorClass,
         className
       )}
     >
-      <FlagShape flag={flag} />
+      <span className={cn("inline-flex shrink-0", meta.colorClass)}>
+        <FlagShape flag={flag} />
+      </span>
       <span>{label ?? meta.defaultLabel}</span>
     </span>
   );

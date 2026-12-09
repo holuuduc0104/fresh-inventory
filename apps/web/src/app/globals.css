@@ -19,6 +19,8 @@
   /* Risk flags */
   --flag-stockout: #C23B3B;
   --flag-stockout-hover: #A83232;
+  --flag-stockout-soft: #FDF3F3;
+  --flag-stockout-border: #E5B2B2;
   --flag-expiry: #A16A1B;
   --flag-overstock: #3D6FA8;
   --flag-normal: var(--muted);
@@ -94,6 +96,8 @@
   --color-row-hover: var(--row-hover);
   --color-stockout: var(--flag-stockout);
   --color-stockout-hover: var(--flag-stockout-hover);
+  --color-stockout-soft: var(--flag-stockout-soft);
+  --color-stockout-border: var(--flag-stockout-border);
   --color-expiry: var(--flag-expiry);
   --color-overstock: var(--flag-overstock);
   --color-normal: var(--flag-normal);

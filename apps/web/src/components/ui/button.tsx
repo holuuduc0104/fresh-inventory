@@ -10,7 +10,10 @@ const buttonVariants = cva(
         primary: "bg-kale text-paper hover:bg-kale-hover",
         secondary: "border-line bg-paper text-ink hover:bg-row-hover",
         quiet: "bg-transparent text-ink hover:bg-row-hover",
-        /** Reserved exclusively for destructive Reject actions. */
+        /** Outline variant for Reject actions. */
+        reject:
+          "border-stockout-border bg-paper text-stockout hover:border-stockout hover:bg-stockout-soft",
+        /** Reserved exclusively for irreversible actions such as delete (currently unused). */
         destructive: "bg-stockout text-paper hover:bg-stockout-hover",
       },
       size: {
