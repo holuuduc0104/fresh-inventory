@@ -12,6 +12,7 @@ const SEED_USER_EMAILS = [
  * while preserving the minimal seeded stores, products, users, and default parameters.
  */
 export async function resetTestOperationalData(prisma: PrismaClient): Promise<void> {
+  await prisma.dailyClosing.deleteMany();
   await prisma.inventoryBatch.deleteMany();
   await prisma.purchaseOrderItem.deleteMany();
   await prisma.purchaseOrder.deleteMany();
