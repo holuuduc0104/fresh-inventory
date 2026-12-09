@@ -5,7 +5,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { ForecastRunStatus, ForecastTriggerType } from '@prisma/client';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
-import { parseCoverDaysArg, seedDemoStock } from '../prisma/seed-demo-stock.js';
+import { parseCoverDaysArg, parseSpreadArg, seedDemoStock } from '../prisma/seed-demo-stock.js';
 import { AppModule } from '../src/app.module.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { resetTestOperationalData } from './helpers/db-cleanup.js';
@@ -198,6 +198,9 @@ describe('Dashboard Summary & Demo Stock Seed (e2e)', () => {
       expiring_soon_total: 15,
       expired_on_shelf_total: 10,
     });
+    expect(emptyRes.body.last_closing).toBeNull();
+    expect(emptyRes.body.stale_forecast).toBe(true);
+    expect(emptyRes.body.open_purchase_orders).toEqual({ count: 0, units_remaining: 0 });
 
     // Running run is reported
     const runningRow = await prisma.forecastRun.create({
@@ -377,5 +380,17 @@ describe('Dashboard Summary & Demo Stock Seed (e2e)', () => {
     expect(defaultSeed.createdCount).toBeGreaterThan(0);
     expect(oneDaySeed.createdCount).toBe(defaultSeed.createdCount);
     expect(oneDaySeed.totalUnits).toBeLessThan(defaultSeed.totalUnits);
+
+    expect(parseSpreadArg(['--spread'])).toBe(true);
+    expect(parseSpreadArg([])).toBe(false);
+
+    const spreadRun1 = await seedDemoStock({ spread: true, prisma });
+    const spreadRun2 = await seedDemoStock({ spread: true, prisma });
+    expect(spreadRun1.spread).toBe(true);
+    expect(spreadRun1.totalUnits).toBe(spreadRun2.totalUnits);
+    expect(spreadRun1.totalUnits).not.toBe(defaultSeed.totalUnits);
+
+    const combinedSpread = await seedDemoStock({ coverDays: 1, spread: true, prisma });
+    expect(combinedSpread.totalUnits).toBeLessThan(spreadRun1.totalUnits);
   });
 });
