@@ -26,14 +26,14 @@ Defined as CSS custom properties in [`apps/web/src/app/globals.css`](file:///d:/
 
 ## Typography, Shape, Spacing, Elevation, and Motion
 
-- **Font family**: Self-hosted `@fontsource-variable/atkinson-hyperlegible-next` (`--font-app`), verified for OpenType `tabular-nums` (`tnum`). No external font CDN requests at runtime.
+- **Font family**: Self-hosted `@fontsource-variable/public-sans` (`Public Sans Variable`, `--font-app`), verified for OpenType `tabular-nums` (`tnum`) and unslashed `0`. Replaced `@fontsource-variable/atkinson-hyperlegible-next` because its font binary (`GSUB`: `ccmp`, `frac`, `locl`, `pnum`, `tnum`) has no OpenType feature for an unslashed zero. No external font CDN requests at runtime.
 - **Type scale**: `12px` (`--text-xs`), `13px` (`--text-compact`), `14px` (`--text-sm`, body), `16px` (`--text-base`), `20px` (`--text-lg`), `28px` (`--text-xl`).
 - **Reading measure & alignment**: Long prose is capped at `70ch` (`--measure-prose`). Table numbers are always right-aligned with `.num-tabular`.
 - **Corner radii**:
   - `0px` (`--radius-none`): Data tables
   - `4px` (`--radius-control`): Buttons, inputs, selects, checkboxes
   - `8px` (`--radius-surface`): Right detail panel (`Sheet`), `Dialog`, `Select` popup, `Toast`
-- **Spacing & layout metrics**: `4/8/12/16/20/24/32/40px` scale; `232px` left sidebar (`--sidebar-width`), `56px` top bar (`--topbar-height`), `44px` table row (`--table-row-height`), `32px` minimum interactive target (`--hit-target-min`).
+- **Spacing & layout metrics**: `4/8/12/16/20/24/32/40px` scale; `232px` left sidebar (`--sidebar-width`), `56px` top bar (`--topbar-height`), `44px` default table row (`--table-row-height`; exception: `52px` on the `/recommendations` table to keep the two-line `Product` cell uniform and fit all primary columns from `1024px` without horizontal scroll), `32px` minimum interactive target (`--hit-target-min`).
 - **Elevation**: No shadows on static surfaces; one floating shadow token (`--shadow-floating`, tinted with `--ink`) reserved for `Sheet`, `Dialog`, `SelectContent`, `Tooltip`, and `Toast`.
 - **Focus & motion**: `2px solid var(--kale)` focus ring offset by `2px`. Reactive motion only (`160ms` panel slide-in, toast, loading skeleton); all motion is disabled under `prefers-reduced-motion: reduce`.
 - **Icons**: `lucide-react` at `16px` (`size-4`), `strokeWidth={1.5}`, used only where meaningful.
@@ -42,15 +42,15 @@ Defined as CSS custom properties in [`apps/web/src/app/globals.css`](file:///d:/
 
 - **UI primitives (`apps/web/src/components/ui/`)**: `Button` (`primary`, `secondary`, `quiet`, `reject` outline for reversible Reject actions, and `destructive` reserved strictly for irreversible actions such as deletion — currently unused), `Input` (`Field`, `FieldLabel`, `FieldHint`, `FieldError`), `Select`, `Checkbox`, `Table` (`TableHeader`, `TableBody`, `TableRow`, `TableHead`, `TableCell`), `Dialog`, `Sheet`, `ToastProvider` (`useToast`, positioned 24px from bottom-right viewport edges), `Tooltip`, `Skeleton`, `Tabs`.
 - **Shared domain components (`apps/web/src/components/shared/`)**:
-  - `PageHeader`: Title, single-line description, action slot, hairline bottom divider.
+  - `PageHeader`: Title, single-line description (`text-wrap: pretty` to prevent orphan trailing words), action slot, hairline bottom divider.
   - `FlagMark`: Geometric shape + text (`Stockout` triangle, `Expiry` diamond, `Overstock` square, `Normal` hollow circle); supports `neutralText` to color only the shape while keeping label text in `--ink`.
   - `StatusText`: Plain typography (`Pending`, `Approved`, `Rejected`) without pill badges.
   - `EmptyState`: Guidance on what to do next and a single action button.
   - `ErrorNotice`: Explains what happened and how to resolve it (`role="alert"`).
   - `NumberCell`: Right-aligned tabular numbers with at most 1 decimal place by default, or fixed decimal precision via `fixedDecimals` (`1` for stock/demand, `0` for integer order quantities).
-  - Display formatters (`apps/web/src/lib/format.ts`): `familyLabel(family)` maps raw family codes to sentence-case display labels (`EGGS` -> `Eggs`, `BREAD/BAKERY` -> `Bread and bakery`, etc.) while preserving raw values for API filters; `productLabel(product)` formats `<FAMILY> <SKU>` names as `<Family> item <SKU>` without repeating a redundant SKU subtitle.
-  - `StockGauge` (`stock-gauge.tsx`, `stock-gauge-math.ts`): Inline SVG showing `inStock` (solid kale), `suggestedOrder` (kale-soft + kale border + diagonal hatch), `P10-P90` whisker, `P50` dot, and `orderUpTo` tick on a per-row auto-scaled axis (`10%` headroom). Available in `compact` (180×20) and `large` variants.
-  - `ForecastChart` (`forecast-chart.tsx`, `lib/chart-theme.ts`): Recharts theme for historical sales (`ink`), `P50` (`kale`), `P10-P90` band (`kale-soft`), vertical dashed `Business date` marker, direct series labels, and token-styled tooltip.
+  - Display formatters (`apps/web/src/lib/format.ts`): `familyLabel(family)` maps raw family codes to sentence-case display labels (`EGGS` -> `Eggs`, `BREAD/BAKERY` -> `Bread and bakery`, etc.) while preserving raw values for API filters; `productLabel(product)` formats `<FAMILY> <SKU>` names as `<Family> item <SKU>` without repeating a redundant SKU subtitle; `productTableParts(product)` splits `<FAMILY> <SKU>` into `{ title: "Item <SKU>", subtitle: "<Family>" }` for the two-line Recommendations cell; `storeLabel(store)` formats `"Store 3 (Quito)"` without repeating `(3)`; `storeShortLabel(store)` strips the parenthetical city for compact table cells (`"Store 3"`).
+  - `StockGauge` (`stock-gauge.tsx`, `stock-gauge-math.ts`): Inline SVG showing `inStock` (solid kale), `suggestedOrder` (kale-soft + kale border + diagonal hatch), `P10-P90` whisker, `P50` dot, and `orderUpTo` tick on a per-row auto-scaled axis (`10%` headroom). Available in `compact` (180×20 default, or `responsiveCompact` 140×20 below `1280px` and 180×20 at `1280px+`) and `large` variants.
+  - `ForecastChart` (`forecast-chart.tsx`, `lib/chart-theme.ts`): Recharts theme using straight linear segments (`type="linear"`) for historical sales (`ink`), `P50` (`kale`), `P10-P90` band (`kale-soft`), vertical dashed `Business date` marker, direct series labels, and token-styled tooltip.
 - **Application shell (`apps/web/src/components/layout/app-shell.tsx`)**: `AppShell` with `232px` left sidebar (active item marked by a `3px` `kale` left bar and `kale-soft` background) and `56px` top bar displaying `"Business date: 18 Jul 2017"`.
 
 ## Writing and Microcopy Rules

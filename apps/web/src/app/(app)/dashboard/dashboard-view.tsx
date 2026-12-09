@@ -137,9 +137,9 @@ export function DashboardView() {
   const familyRows = React.useMemo<MergedFamilyRow[]>(() => {
     if (!summary) return [];
     const flagMap = new Map(
-      summary.recommendations.flagged_by_family.map((f) => [f.family, f])
+      summary.recommendations.pending_flagged_by_family.map((f) => [f.family, f])
     );
-    return summary.recommendations.units_by_family.map((u) => {
+    return summary.recommendations.pending_units_by_family.map((u) => {
       const flags = flagMap.get(u.family);
       return {
         family: u.family,
@@ -166,19 +166,11 @@ export function DashboardView() {
       return `No forecast has been run for ${businessDateText} yet.`;
     }
     const pending = summary.recommendations.by_status.pending;
-    const stockout = summary.recommendations.by_risk_flag.stockout;
-    const expiry = summary.recommendations.by_risk_flag.expiry;
+    const stockout = summary.recommendations.pending_by_risk_flag.stockout;
+    const expiry = summary.recommendations.pending_by_risk_flag.expiry;
 
     if (pending === 0) {
-      return (
-        <>
-          Nothing is waiting for a decision.{" "}
-          <span className="num-tabular font-semibold text-ink">{stockout}</span>{" "}
-          {stockout === 1 ? "item" : "items"} may run out and{" "}
-          <span className="num-tabular font-semibold text-ink">{expiry}</span>{" "}
-          may expire.
-        </>
-      );
+      return "Nothing is waiting for a decision.";
     }
 
     return (
@@ -281,7 +273,7 @@ export function DashboardView() {
                   By product family
                 </h2>
                 <p className="mt-1 max-w-[70ch] text-sm text-muted">
-                  Select a product family to open its replenishment suggestions.
+                  Suggestions waiting for a decision, by product family.
                 </p>
               </div>
               <Table>
@@ -307,14 +299,14 @@ export function DashboardView() {
                         className="cursor-pointer focus-visible:outline-2 focus-visible:outline-kale focus-visible:outline-offset-[-2px]"
                         onClick={() =>
                           router.push(
-                            `/recommendations?family=${encodeURIComponent(row.family)}`
+                            `/recommendations?family=${encodeURIComponent(row.family)}&status=pending`
                           )
                         }
                         onKeyDown={(e) => {
                           if (e.key === "Enter" || e.key === " ") {
                             e.preventDefault();
                             router.push(
-                              `/recommendations?family=${encodeURIComponent(row.family)}`
+                              `/recommendations?family=${encodeURIComponent(row.family)}&status=pending`
                             );
                           }
                         }}

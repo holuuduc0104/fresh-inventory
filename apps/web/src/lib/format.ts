@@ -126,3 +126,46 @@ export function isSkuInProductLabel(product: {
   return productLabel(product).includes(sku);
 }
 
+export function productTableParts(product: {
+  name: string;
+  sku: string;
+  category: string;
+}): { title: string; subtitle: string } {
+  const name = product.name.trim();
+  const sku = product.sku.trim();
+  const subtitle = familyLabel(product.category);
+
+  if (name && sku) {
+    const suffix = ` ${sku}`;
+    if (name.endsWith(suffix)) {
+      const prefix = name.slice(0, name.length - suffix.length).trim();
+      const isCategoryMatch =
+        prefix.toUpperCase() === product.category.trim().toUpperCase();
+      const isUppercaseFamilyPrefix =
+        prefix.length > 0 && prefix === prefix.toUpperCase();
+      if (isCategoryMatch || isUppercaseFamilyPrefix) {
+        return { title: `Item ${sku}`, subtitle };
+      }
+    }
+  }
+
+  return { title: product.name, subtitle };
+}
+
+export function storeLabel(store: {
+  name: string;
+  code?: string;
+  city?: string | null;
+}): string {
+  const name = store.name.trim();
+  const city = store.city?.trim() ?? "";
+  if (city && !name.toLowerCase().includes(`(${city.toLowerCase()})`)) {
+    return `${name} (${city})`;
+  }
+  return name;
+}
+
+export function storeShortLabel(store: { name: string }): string {
+  return store.name.trim().replace(/\s*\([^)]*\)\s*$/, "");
+}
+

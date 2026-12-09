@@ -3,6 +3,9 @@ import {
   familyLabel,
   isSkuInProductLabel,
   productLabel,
+  productTableParts,
+  storeLabel,
+  storeShortLabel,
 } from "@/lib/format";
 
 describe("familyLabel", () => {
@@ -63,5 +66,44 @@ describe("productLabel", () => {
         category: "Produce",
       })
     ).toBe(false);
+  });
+});
+
+describe("productTableParts", () => {
+  it("splits generated <FAMILY> <SKU> names into Item <SKU> and family subtitle", () => {
+    expect(
+      productTableParts({
+        name: "BREAD/BAKERY 153239",
+        sku: "153239",
+        category: "BREAD/BAKERY",
+      })
+    ).toEqual({ title: "Item 153239", subtitle: "Bread and bakery" });
+  });
+
+  it("preserves custom product names with family subtitle", () => {
+    expect(
+      productTableParts({
+        name: "Organic milk 1 L",
+        sku: "104521",
+        category: "DAIRY",
+      })
+    ).toEqual({ title: "Organic milk 1 L", subtitle: "Dairy" });
+  });
+});
+
+describe("storeLabel and storeShortLabel", () => {
+  it("formats storeLabel with city and never repeats code in parentheses", () => {
+    expect(
+      storeLabel({ name: "Store 3 (Quito)", code: "3", city: "Quito" })
+    ).toBe("Store 3 (Quito)");
+    expect(storeLabel({ name: "Store 3", code: "3", city: "Quito" })).toBe(
+      "Store 3 (Quito)"
+    );
+    expect(storeLabel({ name: "Store 3", code: "3" })).toBe("Store 3");
+  });
+
+  it("strips parenthetical city in storeShortLabel", () => {
+    expect(storeShortLabel({ name: "Store 3 (Quito)" })).toBe("Store 3");
+    expect(storeShortLabel({ name: "Store 3" })).toBe("Store 3");
   });
 });

@@ -58,7 +58,7 @@ function TableRow({
       data-slot="table-row"
       data-selected={selected ? "true" : undefined}
       className={cn(
-        "h-[var(--table-row-height)] transition-colors hover:bg-row-hover data-[selected=true]:bg-kale-soft data-[selected=true]:hover:bg-kale-soft data-[selected=true]:[&>td:first-child]:shadow-[inset_3px_0_0_0_var(--kale)]",
+        "group h-[var(--table-row-height)] transition-colors hover:bg-row-hover data-[selected=true]:bg-kale-soft data-[selected=true]:hover:bg-kale-soft data-[selected=true]:[&>td:first-child]:shadow-[inset_3px_0_0_0_var(--kale)]",
         className
       )}
       {...props}

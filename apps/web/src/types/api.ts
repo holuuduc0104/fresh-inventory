@@ -100,6 +100,9 @@ export interface DashboardSummary {
     by_risk_flag: Record<RiskFlag, number>;
     units_by_family: DashboardFamilyUnits[];
     flagged_by_family: DashboardFamilyFlags[];
+    pending_by_risk_flag: Record<RiskFlag, number>;
+    pending_units_by_family: DashboardFamilyUnits[];
+    pending_flagged_by_family: DashboardFamilyFlags[];
   };
   stock: {
     usable_total: number;

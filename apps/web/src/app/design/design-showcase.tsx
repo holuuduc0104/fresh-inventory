@@ -538,7 +538,7 @@ function ShowcaseContent() {
           <div>
             <h2 className="text-lg font-semibold text-ink">Typography</h2>
             <p className="mt-1 max-w-[70ch] text-sm text-muted">
-              Atkinson Hyperlegible Next Variable is self-hosted for all prose, headings, and tabular data. Hierarchy relies on size and weight without colored accent words.
+              Public Sans Variable is self-hosted for all prose, headings, and tabular data. Hierarchy relies on size and weight without colored accent words.
             </p>
           </div>
           <div className="border border-line bg-paper p-6">
