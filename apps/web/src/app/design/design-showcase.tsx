@@ -128,14 +128,14 @@ const COLOR_TOKENS: ColorTokenRow[] = [
     token: "--kale",
     swatchClass: "bg-kale",
     hex: "#1F6B4F",
-    role: "Primary actions, focus ring, in-stock bar, P50",
+    role: "Primary actions, focus ring, in-stock bar, expected demand",
     contrast: "6.41:1 with paper",
   },
   {
     token: "--kale-soft",
     swatchClass: "bg-kale-soft",
     hex: "#E9F0ED",
-    role: "Selected table row, suggested order fill, P10-P90 band",
+    role: "Selected table row, suggested order fill, likely range band",
     contrast: "12.07:1 with ink",
   },
   {
@@ -197,7 +197,7 @@ const SAMPLE_RECOMMENDATIONS: SampleRecommendationRow[] = [
     flag: "stockout",
     status: "pending",
     explanation:
-      "Expected demand over the next 2 days: 31 (P10-P90: 22-41). In stock 12, on order 0.",
+      "Expected demand over the next 2 days: 31 (likely range 22 to 41). In stock 12, on order 0.",
     batchSummary: "Batch DEMO-418: 12 units expiring 21 Jul 2017 (3 days left).",
   },
   {
@@ -888,7 +888,7 @@ function ShowcaseContent() {
                     On order
                   </th>
                   <th className="sticky top-0 z-10 h-10 border-b border-line bg-paper px-2.5 text-right align-middle text-[length:var(--text-compact)] font-medium text-muted whitespace-nowrap">
-                    P50
+                    Expected
                   </th>
                   <th className="sticky top-0 z-10 h-10 border-b border-line bg-paper px-2.5 text-left align-middle text-[length:var(--text-compact)] font-medium text-muted whitespace-nowrap">
                     Stock vs demand
@@ -1083,7 +1083,7 @@ function ShowcaseContent() {
               Demand forecast chart
             </h2>
             <p className="mt-1 max-w-[70ch] text-sm text-muted">
-              Recharts theme using ink for historical sales, kale for P50 median, kale-soft for the P10 to P90 interval, and a vertical dashed business date marker.
+              Recharts theme using ink for historical sales, kale for expected demand, kale-soft for the likely range interval, and a vertical dashed business date marker.
             </p>
           </div>
           <ForecastChart

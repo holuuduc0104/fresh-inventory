@@ -1,0 +1,74 @@
+import type { UserRole } from "@/types/api";
+
+const MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
+
+export function formatBusinessDate(isoDate: string): string {
+  const dayPart = isoDate.slice(0, 10);
+  const match = dayPart.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return isoDate;
+  const year = Number(match[1]);
+  const monthIdx = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  const month = MONTHS[monthIdx];
+  if (!month || !Number.isFinite(day)) return isoDate;
+  return `${day} ${month} ${year}`;
+}
+
+export function formatShortDate(isoDate: string): string {
+  const dayPart = isoDate.slice(0, 10);
+  const match = dayPart.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return isoDate;
+  const monthIdx = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  const month = MONTHS[monthIdx];
+  if (!month || !Number.isFinite(day)) return isoDate;
+  return `${String(day).padStart(2, "0")} ${month}`;
+}
+
+export function formatDateTime(isoDateTime: string | null | undefined): string {
+  if (!isoDateTime) return "–";
+  const d = new Date(isoDateTime);
+  if (Number.isNaN(d.getTime())) return isoDateTime;
+  const day = String(d.getUTCDate()).padStart(2, "0");
+  const month = MONTHS[d.getUTCMonth()];
+  const year = d.getUTCFullYear();
+  const hours = String(d.getUTCHours()).padStart(2, "0");
+  const mins = String(d.getUTCMinutes()).padStart(2, "0");
+  return `${day} ${month} ${year}, ${hours}:${mins} UTC`;
+}
+
+export function formatRoleLabel(role: UserRole): string {
+  switch (role) {
+    case "admin":
+      return "Administrator";
+    case "inventory_manager":
+      return "Inventory manager";
+    case "purchasing_staff":
+      return "Purchasing staff";
+  }
+}
+
+export function canManageForecasts(role: UserRole | null | undefined): boolean {
+  return role === "admin" || role === "inventory_manager";
+}
+
+export function addDaysIso(isoDate: string, deltaDays: number): string {
+  const dayPart = isoDate.slice(0, 10);
+  const d = new Date(`${dayPart}T00:00:00.000Z`);
+  if (Number.isNaN(d.getTime())) return dayPart;
+  d.setUTCDate(d.getUTCDate() + deltaDays);
+  return d.toISOString().slice(0, 10);
+}

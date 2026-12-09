@@ -1,0 +1,77 @@
+"use client";
+
+import * as React from "react";
+import { AppShell, type AppNavItem } from "@/components/layout/app-shell";
+import {
+  SessionProvider,
+  useSession,
+} from "@/components/layout/session-provider";
+import { Button } from "@/components/ui/button";
+import { ToastProvider } from "@/components/ui/toast";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { ErrorNotice } from "@/components/shared/error-notice";
+import { formatRoleLabel } from "@/lib/format";
+
+const CORE_NAV_ITEMS: AppNavItem[] = [
+  { href: "/dashboard", label: "Dashboard" },
+  { href: "/forecasts", label: "Forecasts" },
+  { href: "/recommendations", label: "Recommendations" },
+];
+
+function AuthenticatedShell({ children }: { children: React.ReactNode }) {
+  const { user, businessDateFormatted, error, refreshSession, signOut } =
+    useSession();
+
+  return (
+    <AppShell
+      navItems={CORE_NAV_ITEMS}
+      businessDate={businessDateFormatted}
+      topBarRight={
+        user ? (
+          <div className="flex items-center gap-4">
+            <div className="text-[length:var(--text-compact)] text-ink">
+              <span className="font-medium">{user.name}</span>
+              <span className="ml-2 text-muted">
+                {formatRoleLabel(user.role)}
+              </span>
+            </div>
+            <Button variant="quiet" size="sm" onClick={() => void signOut()}>
+              Sign out
+            </Button>
+          </div>
+        ) : null
+      }
+    >
+      {error ? (
+        <div className="mb-6 max-w-[960px]">
+          <ErrorNotice
+            title="Could not verify session"
+            detail={error}
+            action={
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => void refreshSession()}
+              >
+                Retry
+              </Button>
+            }
+          />
+        </div>
+      ) : null}
+      {children}
+    </AppShell>
+  );
+}
+
+export function AppFrame({ children }: { children: React.ReactNode }) {
+  return (
+    <ToastProvider>
+      <TooltipProvider>
+        <SessionProvider>
+          <AuthenticatedShell>{children}</AuthenticatedShell>
+        </SessionProvider>
+      </TooltipProvider>
+    </ToastProvider>
+  );
+}

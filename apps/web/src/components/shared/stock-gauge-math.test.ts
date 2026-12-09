@@ -22,6 +22,7 @@ describe("computeStockGaugeGeometry", () => {
     expect(g.p10X).toBeLessThan(g.p50X);
     expect(g.p50X).toBeLessThan(g.p90X);
     expect(g.orderUpToX).not.toBeNull();
+    expect(g.ariaLabel).toContain("Target stock level 36.");
     expect(g.tooltipText).toContain("Scale compares values within this row only.");
   });
 

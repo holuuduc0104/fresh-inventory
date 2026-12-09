@@ -120,7 +120,7 @@ export function computeStockGaugeGeometry(
   const baseAria = `In stock ${stockText}. Expected demand ${p50Text}, between ${p10Text} and ${p90Text}. Suggested order ${orderText}.`;
   const ariaLabel =
     orderUpTo !== null
-      ? `${baseAria} Order-up-to ${formatGaugeNumber(orderUpTo)}.`
+      ? `${baseAria} Target stock level ${formatGaugeNumber(orderUpTo)}.`
       : baseAria;
 
   return {
