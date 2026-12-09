@@ -1,7 +1,16 @@
+import { Suspense } from "react";
+import { LoginForm } from "@/app/login/login-form";
+
 export default function LoginPage() {
   return (
-    <main className="flex min-h-screen items-center justify-center p-6">
-      <h1 className="text-2xl font-semibold">Login</h1>
-    </main>
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-page px-8 py-16 text-sm text-muted sm:px-16 sm:py-24">
+          Loading sign in...
+        </div>
+      }
+    >
+      <LoginForm />
+    </Suspense>
   );
 }

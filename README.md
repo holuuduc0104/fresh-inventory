@@ -42,9 +42,10 @@ cd apps/api
 npx prisma migrate deploy
 npx prisma db seed
 npm run import:sales
-npm run seed:demo-stock
+npm run seed:demo-stock -- --cover-days 1
 npm run start:dev
 ```
+> Use `npm run seed:demo-stock` without flags for the default `avg7 * (lead_time_days + 1)` initial stock rule, or pass `-- --cover-days 1` to create tighter initial stock with more replenishment suggestions for demos.
 
 > **Development-only Seed Credentials:** `npx prisma db seed` creates 4 local test users (`admin@freshinventory.local`, `manager@freshinventory.local`, `purchasing@freshinventory.local`, `purchasing2@freshinventory.local`) with the **development-only** password `Admin@12345`. Never use this password in production.
 
@@ -53,6 +54,14 @@ cd apps/web && npm run dev
 ```
 
 To inspect the web design system locally in development mode, open [http://localhost:3000/design](http://localhost:3000/design) (intentionally omitted from navigation and returns HTTP 404 in production builds). See [docs/DESIGN.md](docs/DESIGN.md) for token and component rules.
+
+#### Web Core App (`apps/web`)
+- **Configuration**: set `API_URL=http://localhost:3001` in `apps/web/.env.local` (server-only; JWTs are never stored in `localStorage` or exposed to client JavaScript).
+- **Authentication & Proxy**: `/login` posts to `/api/session`, which authenticates against NestJS `POST /auth/login` and stores the JWT in an `httpOnly`, `SameSite=Lax` cookie (`fi_session`). Browser requests call `/api/proxy/[...path]`, which attaches the bearer token server-side, and `src/proxy.ts` redirects unauthenticated requests to `/login`.
+- **Pages by Role**:
+  - `Dashboard` (`/dashboard`) — all roles view summary metrics; `admin` and `inventory_manager` can trigger `POST /forecast-runs`.
+  - `Forecasts` (`/forecasts`) — all roles inspect 60-day sales history, 7-day demand forecasts, operating parameters, and current suggestions.
+  - `Recommendations` (`/recommendations`) — all roles view suggestions and detail panels; `admin` and `inventory_manager` can approve, change quantity, reject, and bulk-approve (`POST /recommendations/bulk-approve`).
 
 ### 3. Full Stack in Docker (`db` + `ml` + `api` + `web`)
 

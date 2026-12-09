@@ -68,12 +68,12 @@ function ForecastChartTooltip({
         ) : null}
         {point.p50 !== null && point.p50 !== undefined ? (
           <p className="text-kale">
-            Forecast P50: <span className="font-semibold">{formatNumber(point.p50)}</span>
+            Expected (P50): <span className="font-semibold">{formatNumber(point.p50)}</span>
           </p>
         ) : null}
         {point.band ? (
           <p className="text-muted">
-            P10 to P90 range: {formatNumber(point.band[0])} to {formatNumber(point.band[1])}
+            Low (P10) {formatNumber(point.band[0])}, High (P90) {formatNumber(point.band[1])}
           </p>
         ) : null}
       </div>
@@ -124,7 +124,7 @@ function ForecastChart({
           <ResponsiveContainer width="100%" height={260}>
             <ComposedChart
               data={data}
-              margin={{ top: 18, right: 94, left: 0, bottom: 4 }}
+              margin={{ top: 18, right: 112, left: 0, bottom: 4 }}
             >
               <CartesianGrid {...CHART_GRID_PROPS} />
               <XAxis
@@ -132,7 +132,7 @@ function ForecastChart({
                 tick={CHART_AXIS_TICK}
                 axisLine={{ stroke: CHART_COLORS.grid }}
                 tickLine={false}
-                minTickGap={20}
+                minTickGap={36}
                 padding={{ left: 8, right: 8 }}
               />
               <YAxis
@@ -192,7 +192,7 @@ function ForecastChart({
                   y={lastForecast.p50}
                   r={0}
                   label={{
-                    value: "Forecast P50",
+                    value: "Expected demand",
                     position: "right",
                     fill: CHART_COLORS.p50,
                     fontSize: 12,
@@ -208,7 +208,7 @@ function ForecastChart({
                   y={lastForecast.band[1]}
                   r={0}
                   label={{
-                    value: "P10-P90",
+                    value: "Likely range",
                     position: "right",
                     fill: CHART_COLORS.axis,
                     fontSize: 12,

@@ -246,6 +246,101 @@ describe('Recommendations Workflow & Scheduled Cron (e2e with ML stub)', () => {
     expect(String(supRes.body.message).toLowerCase()).toContain('run superseded');
   });
 
+  it('supports POST /recommendations/bulk-approve, RBAC 403, mixed skipped reasons, and GET filters/sort/coverDemand', async () => {
+    // Run forecast 1 (superseded)
+    await request(app.getHttpServer())
+      .post('/forecast-runs')
+      .set('Authorization', `Bearer ${managerToken}`)
+      .expect(201);
+
+    const run1List = await request(app.getHttpServer())
+      .get('/recommendations?limit=5')
+      .set('Authorization', `Bearer ${managerToken}`)
+      .expect(200);
+    const supersededId = run1List.body.items[0].id as number;
+
+    // Run forecast 2 (latest)
+    await request(app.getHttpServer())
+      .post('/forecast-runs')
+      .set('Authorization', `Bearer ${managerToken}`)
+      .expect(201);
+
+    const run2List = await request(app.getHttpServer())
+      .get('/recommendations?limit=25&sort_by=product&sort_dir=asc')
+      .set('Authorization', `Bearer ${managerToken}`)
+      .expect(200);
+
+    expect(run2List.body.items.length).toBeGreaterThanOrEqual(5);
+    expect(run2List.body.items[0].coverDemandP10).toBe(10);
+    expect(run2List.body.items[0].coverDemandP50).toBe(20);
+    expect(run2List.body.items[0].coverDemandP90).toBe(32);
+
+    const firstSku = String(run2List.body.items[0].product.sku);
+    const searchRes = await request(app.getHttpServer())
+      .get(`/recommendations?q=${encodeURIComponent(firstSku)}`)
+      .set('Authorization', `Bearer ${purchasingToken}`)
+      .expect(200);
+    expect(searchRes.body.items.length).toBeGreaterThan(0);
+    expect(
+      searchRes.body.items.every((item: { product: { sku: string } }) =>
+        item.product.sku.includes(firstSku),
+      ),
+    ).toBe(true);
+
+    const recApprovedId = run2List.body.items[0].id as number;
+    const recRejectedId = run2List.body.items[1].id as number;
+    const pendingIds = run2List.body.items
+      .slice(2, 22)
+      .map((item: { id: number }) => item.id);
+
+    // Pre-approve and pre-reject two rows
+    await request(app.getHttpServer())
+      .patch(`/recommendations/${recApprovedId}/approve`)
+      .set('Authorization', `Bearer ${managerToken}`)
+      .expect(200);
+    await request(app.getHttpServer())
+      .patch(`/recommendations/${recRejectedId}/reject`)
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({ reason: 'Already handled' })
+      .expect(200);
+
+    // purchasing_staff gets 403 on bulk-approve
+    await request(app.getHttpServer())
+      .post('/recommendations/bulk-approve')
+      .set('Authorization', `Bearer ${purchasingToken}`)
+      .send({ ids: pendingIds })
+      .expect(403);
+
+    // Empty ids -> 400; >200 ids -> 400
+    await request(app.getHttpServer())
+      .post('/recommendations/bulk-approve')
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({ ids: [] })
+      .expect(400);
+    await request(app.getHttpServer())
+      .post('/recommendations/bulk-approve')
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({ ids: Array.from({ length: 201 }, (_, i) => i + 1) })
+      .expect(400);
+
+    // Mixed batch: 20 pending + 1 already approved + 1 rejected + 1 superseded + 1 missing
+    const bulkRes = await request(app.getHttpServer())
+      .post('/recommendations/bulk-approve')
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({
+        ids: [...pendingIds, recApprovedId, recRejectedId, supersededId, 9999999],
+      })
+      .expect(200);
+
+    expect(bulkRes.body.approved).toEqual(pendingIds);
+    expect(bulkRes.body.skipped).toEqual([
+      { id: recApprovedId, reason: 'Already approved' },
+      { id: recRejectedId, reason: 'Already rejected' },
+      { id: supersededId, reason: 'Run superseded' },
+      { id: 9999999, reason: 'Not found' },
+    ]);
+  });
+
   it('disables cron by default and runs scheduled forecast when handler is invoked directly', async () => {
     const schedulerRegistry = app.get(SchedulerRegistry);
     expect(schedulerRegistry.doesExist('cron', SCHEDULED_FORECAST_JOB_NAME)).toBe(false);

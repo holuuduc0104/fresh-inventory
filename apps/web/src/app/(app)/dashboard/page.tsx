@@ -1,3 +1,5 @@
+import { DashboardView } from "@/app/(app)/dashboard/dashboard-view";
+
 export default function DashboardPage() {
-  return <h1 className="text-2xl font-semibold">Dashboard</h1>;
+  return <DashboardView />;
 }

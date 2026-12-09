@@ -294,7 +294,7 @@ function StockGauge({
               aria-hidden="true"
               className="inline-block h-3 w-0.5 bg-kale"
             />
-            <span>Order-up-to</span>
+            <span>Target stock level</span>
             <span className="num-tabular font-semibold">
               {formatNumber(geometry.orderUpTo)}
             </span>
@@ -304,30 +304,30 @@ function StockGauge({
 
       {svgElement}
 
-      {/* Direct bottom labels for demand quantiles */}
+      {/* Direct bottom labels for demand range */}
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-[length:var(--text-compact)] text-muted">
         <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
           <span>
-            P10{" "}
+            Low demand{" "}
             <span className="num-tabular font-medium text-ink">
               {formatNumber(geometry.p10)}
             </span>
           </span>
           <span>
-            Expected demand (P50){" "}
+            Expected demand{" "}
             <span className="num-tabular font-semibold text-ink">
               {formatNumber(geometry.p50)}
             </span>
           </span>
           <span>
-            P90{" "}
+            High demand{" "}
             <span className="num-tabular font-medium text-ink">
               {formatNumber(geometry.p90)}
             </span>
           </span>
         </div>
         <span className="text-xs text-muted">
-          Scale compares values within this row only.
+          Demand is expected to fall between the low and high values on 8 out of 10 days. Scale compares values within this row only.
         </span>
       </div>
     </div>

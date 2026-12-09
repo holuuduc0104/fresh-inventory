@@ -31,18 +31,57 @@ function addDaysUtc(base: Date, days: number): Date {
   return d;
 }
 
+export function parseCoverDaysArg(argv: string[]): number | null {
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--cover-days') {
+      const next = argv[i + 1];
+      if (!next) {
+        throw new Error('--cover-days requires a positive numeric value');
+      }
+      const parsed = Number(next);
+      if (!Number.isFinite(parsed) || parsed <= 0) {
+        throw new Error(`Invalid --cover-days value "${next}": must be a number > 0`);
+      }
+      return parsed;
+    }
+    if (arg.startsWith('--cover-days=')) {
+      const raw = arg.slice('--cover-days='.length);
+      const parsed = Number(raw);
+      if (!Number.isFinite(parsed) || parsed <= 0) {
+        throw new Error(`Invalid --cover-days value "${raw}": must be a number > 0`);
+      }
+      return parsed;
+    }
+  }
+  return null;
+}
+
 /**
- * Seed idempotent demo inventory batches at business_date using the EXACT
- * initial stock rule from ml/scripts/run_simulation.py & ml/src/simulation/policies.py:
+ * Seed idempotent demo inventory batches at business_date using the initial stock rule:
  *   - avg7 = mean of open-day unit_sales in [business_date - 6d .. business_date]
- *   - init_stock = avg7 * (lead_time_days + 1)
- *   - expiry_date = business_date + shelf_life_days (fresh batch sellable through
- *     business_date + shelf_life_days - 1, matching simulator.py)
+ *   - init_stock = avg7 * (coverDays ?? (lead_time_days + 1))
+ *   - expiry_date = business_date + shelf_life_days
  * Demo batches are tagged via batch_code prefix "DEMO-" so re-running replaces only demo batches.
  */
-async function main(): Promise<void> {
+export async function seedDemoStock(options: {
+  coverDays?: number | null;
+  prisma?: PrismaClient;
+} = {}): Promise<{
+  businessDate: string;
+  coverDays: number | null;
+  deletedCount: number;
+  createdCount: number;
+  totalUnits: number;
+}> {
   loadRootEnv();
-  const prisma = new PrismaClient();
+  const coverDays = options.coverDays ?? null;
+  if (coverDays !== null && (!Number.isFinite(coverDays) || coverDays <= 0)) {
+    throw new Error(`Invalid coverDays "${coverDays}": must be a number > 0`);
+  }
+
+  const ownPrisma = !options.prisma;
+  const prisma = options.prisma ?? new PrismaClient();
 
   try {
     const setting = await prisma.systemSetting.findUnique({
@@ -66,7 +105,6 @@ async function main(): Promise<void> {
       paramMap.set(key, { leadTimeDays: p.leadTimeDays, shelfLifeDays: p.shelfLifeDays });
     }
 
-    // Active series with positive sales on or before businessDate
     const positiveSeriesRows = await prisma.salesHistory.findMany({
       where: {
         saleDate: { lte: businessDate },
@@ -79,7 +117,6 @@ async function main(): Promise<void> {
       positiveSeriesRows.map((r) => `${r.storeId}|${r.productId}`),
     );
 
-    // 7-day sales window [businessDate - 6d .. businessDate]
     const recentSales = await prisma.salesHistory.findMany({
       where: {
         saleDate: { gte: windowStart, lte: businessDate },
@@ -87,7 +124,6 @@ async function main(): Promise<void> {
       select: { storeId: true, productId: true, saleDate: true, unitSales: true },
     });
 
-    // Open days per store in the 7-day window (a store is open on a date if it has >= 1 row)
     const openDaysByStore = new Map<number, Set<string>>();
     const salesSumBySeries = new Map<string, number>();
 
@@ -131,7 +167,8 @@ async function main(): Promise<void> {
 
         const sum7 = salesSumBySeries.get(sKey) ?? 0;
         const avg7 = openDaysCount > 0 ? sum7 / openDaysCount : 0;
-        const initStock = Number((avg7 * (eff.leadTimeDays + 1)).toFixed(3));
+        const daysMultiplier = coverDays !== null ? coverDays : eff.leadTimeDays + 1;
+        const initStock = Number((avg7 * daysMultiplier).toFixed(3));
         if (initStock <= 0) continue;
 
         const storeMeta = storeById.get(s.id)!;
@@ -159,16 +196,37 @@ async function main(): Promise<void> {
       return { deletedCount: deleted.count, createdCount: created.count };
     });
 
-    const totalUnits = batchesToCreate.reduce((acc, b) => acc + b.quantityOnHand, 0);
-    console.log(
-      `Demo stock seeded at business_date=${businessDateStr}: deleted=${result.deletedCount}, created=${result.createdCount}, total_units=${totalUnits.toFixed(3)}`,
+    const totalUnits = Number(
+      batchesToCreate.reduce((acc, b) => acc + b.quantityOnHand, 0).toFixed(3),
     );
+    return {
+      businessDate: businessDateStr,
+      coverDays,
+      deletedCount: result.deletedCount,
+      createdCount: result.createdCount,
+      totalUnits,
+    };
   } finally {
-    await prisma.$disconnect();
+    if (ownPrisma) {
+      await prisma.$disconnect();
+    }
   }
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+const isDirectExecution =
+  process.argv[1] !== undefined &&
+  path.resolve(process.argv[1]) === path.resolve(__filename);
+
+if (isDirectExecution) {
+  const coverDays = parseCoverDaysArg(process.argv.slice(2));
+  seedDemoStock({ coverDays })
+    .then((res) => {
+      console.log(
+        `Demo stock seeded at business_date=${res.businessDate}, cover_days=${res.coverDays ?? 'default(lead_time+1)'}: deleted=${res.deletedCount}, created=${res.createdCount}, total_units=${res.totalUnits.toFixed(3)}`,
+      );
+    })
+    .catch((err) => {
+      console.error(err);
+      process.exit(1);
+    });
+}

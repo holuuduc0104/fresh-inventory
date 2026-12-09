@@ -55,12 +55,11 @@ function buildEnglishExplanation(
 
   return (
     `Expected demand over the next ${rec.cover_days} days: ${rec.expected_cover_demand_mean.toFixed(1)} ` +
-    `(P10-P90: ${p10Sum.toFixed(1)}-${p90Sum.toFixed(1)}). ` +
-    `Usable stock ${rec.usable_stock.toFixed(1)}, on order ${rec.on_order.toFixed(1)}. ` +
-    `Order-up-to level ${rec.order_up_to_level.toFixed(1)} -> ` +
-    `raw order ${rec.unrounded_capped_order.toFixed(1)}, ` +
-    `rounded to a multiple of ${orderMultiple} -> ${recQty} ` +
-    `(rounding excess ${rec.rounding_excess.toFixed(1)}, risk: ${rec.risk_flag}).`
+    `(likely range ${p10Sum.toFixed(1)} to ${p90Sum.toFixed(1)}). ` +
+    `In stock ${rec.usable_stock.toFixed(1)}, on order ${rec.on_order.toFixed(1)}. ` +
+    `Target stock level ${rec.order_up_to_level.toFixed(1)}, so the raw order is ${rec.unrounded_capped_order.toFixed(1)}; ` +
+    `rounded to a multiple of ${orderMultiple} it becomes ${recQty}. ` +
+    `The target level includes a safety adjustment calibrated on historical data, so it can be below expected demand.`
   );
 }
 
