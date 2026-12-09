@@ -52,6 +52,8 @@ npm run start:dev
 cd apps/web && npm run dev
 ```
 
+To inspect the web design system locally in development mode, open [http://localhost:3000/design](http://localhost:3000/design) (intentionally omitted from navigation and returns HTTP 404 in production builds). See [docs/DESIGN.md](docs/DESIGN.md) for token and component rules.
+
 ### 3. Full Stack in Docker (`db` + `ml` + `api` + `web`)
 
 Build and run the entire stack in Docker:
