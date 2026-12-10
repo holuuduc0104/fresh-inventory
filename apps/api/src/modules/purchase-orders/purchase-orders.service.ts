@@ -11,18 +11,13 @@ import {
   PurchaseOrderStatus,
   RecommendationStatus,
 } from '@prisma/client';
+import { computeExpectedDeliveryDate, toIsoDate } from '../../common/utils/delivery-date.js';
 import { ZERO, round3, toDecimal, toNum3 } from '../../common/utils/decimal.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { ProductParametersService } from '../product-parameters/product-parameters.service.js';
 import { BusinessDateService } from '../system/business-date.service.js';
 import { CreatePurchaseOrderDto } from './dto/create-purchase-order.dto.js';
 import { QueryPurchaseOrdersDto } from './dto/query-purchase-orders.dto.js';
-
-function addDaysUtc(base: Date, days: number): Date {
-  const d = new Date(base.getTime());
-  d.setUTCDate(d.getUTCDate() + days);
-  return d;
-}
 
 export function formatPoNumber(id: number): string {
   return `PO-${String(id).padStart(6, '0')}`;
@@ -85,9 +80,11 @@ export class PurchaseOrdersService {
       return {
         run_id: null,
         skipped_zero_qty_count: 0,
-        stores: [],
+        groups: [],
       };
     }
+
+    const businessDate = await this.businessDateService.getBusinessDate();
 
     const approved = await this.prisma.replenishmentRecommendation.findMany({
       where: {
@@ -104,18 +101,23 @@ export class PurchaseOrdersService {
 
     let skippedZeroQtyCount = 0;
     const grouped = new Map<
-      number,
+      string,
       {
         store_id: number;
         store: { id: number; code: string; name: string; city: string };
+        expected_delivery_date: string;
+        lead_time_days: number;
         item_count: number;
         total_quantity: Prisma.Decimal;
+        recommendation_ids: number[];
         recommendations: Array<{
           id: number;
           product_id: number;
           product: { id: number; sku: string; name: string; category: string };
           quantity: number;
           risk_flag: string;
+          lead_time_days: number;
+          expected_delivery_date: string;
         }>;
       }
     >();
@@ -127,36 +129,58 @@ export class PurchaseOrdersService {
         continue;
       }
 
-      let group = grouped.get(rec.storeId);
+      const eff = await this.productParametersService.getEffectiveParameters(
+        rec.productId,
+        rec.storeId,
+      );
+      const deliveryDate = computeExpectedDeliveryDate(businessDate, eff.leadTimeDays);
+      const deliveryDateStr = toIsoDate(deliveryDate);
+      const groupKey = `${rec.storeId}|${deliveryDateStr}`;
+
+      let group = grouped.get(groupKey);
       if (!group) {
         group = {
           store_id: rec.storeId,
           store: rec.store,
+          expected_delivery_date: deliveryDateStr,
+          lead_time_days: eff.leadTimeDays,
           item_count: 0,
           total_quantity: ZERO,
+          recommendation_ids: [],
           recommendations: [],
         };
-        grouped.set(rec.storeId, group);
+        grouped.set(groupKey, group);
       }
 
       group.item_count += 1;
       group.total_quantity = round3(group.total_quantity.add(qtyDec));
+      group.recommendation_ids.push(rec.id);
       group.recommendations.push({
         id: rec.id,
         product_id: rec.productId,
         product: rec.product,
         quantity: toNum3(qtyDec),
         risk_flag: rec.riskFlag,
+        lead_time_days: eff.leadTimeDays,
+        expected_delivery_date: deliveryDateStr,
       });
     }
+
+    const groups = Array.from(grouped.values())
+      .sort(
+        (a, b) =>
+          a.store_id - b.store_id ||
+          a.expected_delivery_date.localeCompare(b.expected_delivery_date),
+      )
+      .map((g) => ({
+        ...g,
+        total_quantity: toNum3(g.total_quantity),
+      }));
 
     return {
       run_id: latestRun.id,
       skipped_zero_qty_count: skippedZeroQtyCount,
-      stores: Array.from(grouped.values()).map((g) => ({
-        ...g,
-        total_quantity: toNum3(g.total_quantity),
-      })),
+      groups,
     };
   }
 
@@ -192,7 +216,7 @@ export class PurchaseOrdersService {
         return rec;
       });
 
-      let maxLeadTime = 1;
+      const distinctDeliveryDates = new Map<string, Date>();
       const itemsToCreate: Array<{
         productId: number;
         quantity: Prisma.Decimal;
@@ -233,9 +257,8 @@ export class PurchaseOrdersService {
           rec.productId,
           rec.storeId,
         );
-        if (eff.leadTimeDays > maxLeadTime) {
-          maxLeadTime = eff.leadTimeDays;
-        }
+        const deliveryDate = computeExpectedDeliveryDate(businessDate, eff.leadTimeDays);
+        distinctDeliveryDates.set(toIsoDate(deliveryDate), deliveryDate);
 
         itemsToCreate.push({
           productId: rec.productId,
@@ -245,7 +268,14 @@ export class PurchaseOrdersService {
         });
       }
 
-      const expectedDeliveryDate = addDaysUtc(businessDate, maxLeadTime);
+      if (distinctDeliveryDates.size > 1) {
+        const sortedDates = Array.from(distinctDeliveryDates.keys()).sort();
+        throw new BadRequestException(
+          `Recommendations have multiple expected delivery dates (${sortedDates.join(', ')}). Create a separate purchase order per delivery group from GET /purchase-orders/ready.`,
+        );
+      }
+
+      const expectedDeliveryDate = Array.from(distinctDeliveryDates.values())[0];
 
       const created = await tx.purchaseOrder.create({
         data: {

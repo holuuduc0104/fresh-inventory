@@ -28,7 +28,8 @@ export class PurchaseOrdersController {
 
   @Get('ready')
   @ApiOperation({
-    summary: 'List approved recommendations from latest run not yet attached to a PO, grouped by store',
+    summary:
+      'List approved recommendations from latest run not yet attached to a PO, grouped by (store_id, expected_delivery_date)',
   })
   getReady() {
     return this.purchaseOrdersService.getReady();
@@ -36,9 +37,15 @@ export class PurchaseOrdersController {
 
   @Post()
   @Roles(UserRole.purchasing_staff, UserRole.admin)
-  @ApiOperation({ summary: 'Create a purchase order from approved recommendations (P & A only)' })
+  @ApiOperation({
+    summary:
+      'Create a purchase order from approved recommendations sharing one store and one expected delivery date (P & A only)',
+  })
   @ApiResponse({ status: 201, description: 'Purchase order created' })
-  @ApiResponse({ status: 400, description: 'Cross-store recommendation or zero-quantity line' })
+  @ApiResponse({
+    status: 400,
+    description: 'Cross-store recommendation, mixed expected delivery dates, or zero-quantity line',
+  })
   @ApiResponse({ status: 403, description: 'Forbidden (inventory_manager cannot create POs)' })
   @ApiResponse({ status: 409, description: 'Already ordered, not approved, or run superseded' })
   create(@Body() dto: CreatePurchaseOrderDto, @Req() req: { user: { id: number } }) {

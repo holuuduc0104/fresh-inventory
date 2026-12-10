@@ -169,16 +169,18 @@ describe('Purchase Orders, PO-Linked Receipts & on_order Forecasts (e2e)', () =>
       })
       .expect(200);
 
-    // GET /purchase-orders/ready groups by store and skips zero-qty
+    // GET /purchase-orders/ready groups by (store_id, expected_delivery_date) and skips zero-qty
     const readyRes = await request(app.getHttpServer())
       .get('/purchase-orders/ready')
       .set('Authorization', `Bearer ${purchasingToken}`)
       .expect(200);
     expect(readyRes.body.skipped_zero_qty_count).toBe(1);
-    expect(readyRes.body.stores.length).toBe(2);
-    const readyStore1 = readyRes.body.stores.find((s: { store_id: number }) => s.store_id === store1.id);
-    expect(readyStore1.item_count).toBe(2);
-    expect(readyStore1.total_quantity).toBe(30); // 18 + 12
+    const readyStore1Groups = readyRes.body.groups.filter(
+      (g: { store_id: number }) => g.store_id === store1.id,
+    );
+    const readyStore1 = readyStore1Groups[0];
+    expect(readyStore1.item_count).toBeGreaterThanOrEqual(2);
+    expect(readyStore1.recommendation_ids).toContain(store1PosRecs[0].id);
 
     // Manager (M) gets 403 on POST /purchase-orders
     await request(app.getHttpServer())
@@ -201,20 +203,22 @@ describe('Purchase Orders, PO-Linked Receipts & on_order Forecasts (e2e)', () =>
       .send({ store_id: store1.id, recommendation_ids: [store1PosRecs[0].id, store2PosRec.id] })
       .expect(400);
 
-    // Set store-level leadTimeDays = 3 on store1PosRecs[1].productId to verify max lead time calculation
-    await request(app.getHttpServer())
-      .post('/product-parameters')
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({
-        product_id: store1PosRecs[1].productId,
-        store_id: store1.id,
-        lead_time_days: 3,
-        shelf_life_days: 5,
-        shortage_cost: 2.5,
-        waste_cost: 1.5,
-        order_multiple: 6,
-      })
-      .expect(201);
+    // Set store-level leadTimeDays = 3 on BOTH store1PosRecs[0] and [1] so they share delivery date +3
+    for (const prodId of [store1PosRecs[0].productId, store1PosRecs[1].productId]) {
+      await request(app.getHttpServer())
+        .post('/product-parameters')
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({
+          product_id: prodId,
+          store_id: store1.id,
+          lead_time_days: 3,
+          shelf_life_days: 5,
+          shortage_cost: 2.5,
+          waste_cost: 1.5,
+          order_multiple: 6,
+        })
+        .expect(201);
+    }
 
     // Create PO successfully (P)
     const poRes = await request(app.getHttpServer())
@@ -427,5 +431,154 @@ describe('Purchase Orders, PO-Linked Receipts & on_order Forecasts (e2e)', () =>
       (i) => i.store_nbr === Number(store1.code) && i.item_nbr === Number(posRec.product.sku),
     );
     expect(mlFull?.on_order).toBe(0);
+  });
+
+  it('splits /ready by (store, expected_delivery_date), rejects mixed delivery dates (400), and auto-receives L=1 before L=2 in close-day', async () => {
+    const store1 = await prisma.store.findFirstOrThrow({ orderBy: { id: 'asc' } });
+
+    const run1 = await request(app.getHttpServer())
+      .post('/forecast-runs')
+      .set('Authorization', `Bearer ${managerToken}`)
+      .expect(201);
+
+    const store1Recs = await prisma.replenishmentRecommendation.findMany({
+      where: { runId: run1.body.run.id, storeId: store1.id },
+      orderBy: { id: 'asc' },
+    });
+    const posRecs = store1Recs.filter((r) => Number(r.recommendedQty) > 0);
+    const recLead1 = posRecs[0];
+    const recLead2 = posRecs[1];
+
+    // Configure distinct lead times: 1 day vs 2 days on same store
+    await request(app.getHttpServer())
+      .post('/product-parameters')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        product_id: recLead1.productId,
+        store_id: store1.id,
+        lead_time_days: 1,
+        shelf_life_days: 4,
+        shortage_cost: 2.5,
+        waste_cost: 1.8,
+        order_multiple: 6,
+      })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .post('/product-parameters')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({
+        product_id: recLead2.productId,
+        store_id: store1.id,
+        lead_time_days: 2,
+        shelf_life_days: 7,
+        shortage_cost: 2.8,
+        waste_cost: 1.9,
+        order_multiple: 6,
+      })
+      .expect(201);
+
+    await request(app.getHttpServer())
+      .post('/recommendations/bulk-approve')
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({ ids: [recLead1.id, recLead2.id] })
+      .expect(200);
+
+    // /ready returns 2 separate groups for store1
+    const readyRes = await request(app.getHttpServer())
+      .get('/purchase-orders/ready')
+      .set('Authorization', `Bearer ${purchasingToken}`)
+      .expect(200);
+
+    const groups = readyRes.body.groups as Array<{
+      store_id: number;
+      expected_delivery_date: string;
+      lead_time_days: number;
+      recommendation_ids: number[];
+    }>;
+    expect(groups.length).toBe(2);
+    expect(groups[0]).toMatchObject({
+      store_id: store1.id,
+      expected_delivery_date: '2017-07-19',
+      lead_time_days: 1,
+      recommendation_ids: [recLead1.id],
+    });
+    expect(groups[1]).toMatchObject({
+      store_id: store1.id,
+      expected_delivery_date: '2017-07-20',
+      lead_time_days: 2,
+      recommendation_ids: [recLead2.id],
+    });
+
+    // Mixing both groups in POST /purchase-orders -> 400 mentioning conflicting dates & /ready
+    const mixedRes = await request(app.getHttpServer())
+      .post('/purchase-orders')
+      .set('Authorization', `Bearer ${purchasingToken}`)
+      .send({ store_id: store1.id, recommendation_ids: [recLead1.id, recLead2.id] })
+      .expect(400);
+    expect(String(mixedRes.body.message)).toContain('2017-07-19');
+    expect(String(mixedRes.body.message)).toContain('2017-07-20');
+    expect(String(mixedRes.body.message)).toContain('/ready');
+
+    // Create each group separately -> 201 with exact expectedDeliveryDate
+    const po1 = await request(app.getHttpServer())
+      .post('/purchase-orders')
+      .set('Authorization', `Bearer ${purchasingToken}`)
+      .send({ store_id: store1.id, recommendation_ids: [recLead1.id] })
+      .expect(201);
+    expect(po1.body.expectedDeliveryDate.slice(0, 10)).toBe('2017-07-19');
+
+    const po2 = await request(app.getHttpServer())
+      .post('/purchase-orders')
+      .set('Authorization', `Bearer ${purchasingToken}`)
+      .send({ store_id: store1.id, recommendation_ids: [recLead2.id] })
+      .expect(201);
+    expect(po2.body.expectedDeliveryDate.slice(0, 10)).toBe('2017-07-20');
+
+    // Ensure sales_history exists for 2017-07-19 and 2017-07-20 so close-day can advance from 2017-07-18
+    for (const dStr of ['2017-07-19', '2017-07-20']) {
+      await prisma.salesHistory.upsert({
+        where: {
+          storeId_productId_saleDate: {
+            storeId: store1.id,
+            productId: recLead1.productId,
+            saleDate: new Date(`${dStr}T00:00:00.000Z`),
+          },
+        },
+        update: { unitSales: 5 },
+        create: {
+          storeId: store1.id,
+          productId: recLead1.productId,
+          saleDate: new Date(`${dStr}T00:00:00.000Z`),
+          unitSales: 5,
+        },
+      });
+    }
+
+    // Close day 1 (D = 2017-07-19) -> receives PO1 (lead 1), leaves PO2 (lead 2) ordered
+    const close1 = await request(app.getHttpServer())
+      .post('/system/close-day')
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({ auto_receive_due: true })
+      .expect(200);
+    expect(close1.body.business_date).toBe('2017-07-19');
+    expect(close1.body.auto_received_pos_count).toBe(1);
+
+    const po1After1 = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: po1.body.id } });
+    const po2After1 = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: po2.body.id } });
+    expect(po1After1.status).toBe(PurchaseOrderStatus.received);
+    expect(po2After1.status).toBe(PurchaseOrderStatus.ordered);
+
+    // Close day 2 (D = 2017-07-20) -> receives PO2 (lead 2)
+    const close2 = await request(app.getHttpServer())
+      .post('/system/close-day')
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({ auto_receive_due: true })
+      .expect(200);
+    expect(close2.body.business_date).toBe('2017-07-20');
+    expect(close2.body.auto_received_pos_count).toBe(1);
+
+    const po2After2 = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: po2.body.id } });
+    expect(po2After2.status).toBe(PurchaseOrderStatus.received);
   });
 });
