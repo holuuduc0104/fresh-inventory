@@ -48,6 +48,7 @@ npm run start:dev
 > Use `npm run seed:demo-stock` without flags for the default `avg7 * (lead_time_days + 1)` initial stock rule, pass `-- --cover-days 1` for tighter initial stock, or pass `-- --spread` (combinable with `--cover-days`) to apply a deterministic seed-42 spread factor in `[0.4, 2.0)` across series.
 > To reset operational tables (`forecast_runs`, `demand_forecasts`, `replenishment_recommendations`, `purchase_orders`, `daily_closings`, `inventory_batches`) and `business_date` back to `2017-07-18` (without touching master data or `sales_history`), run `npm run demo:reset -- --yes` (omit `--yes` for a dry run).
 > To replay 3 consecutive days end-to-end against a running API + ML stack, run `npx tsx scripts/replay-3-days.ts` from `apps/api`.
+> To run the full 28-day test-window replay and compare against ML simulation Policy C2, reset dev DB (`npm run demo:reset -- --yes`) and run `npx tsx scripts/replay-simulation.ts --days 28 --seed-mode default` from `apps/api` (writes `docs/replay/replay-28d.csv`).
 
 > **Development-only Seed Credentials:** `npx prisma db seed` creates 4 local test users (`admin@freshinventory.local`, `manager@freshinventory.local`, `purchasing@freshinventory.local`, `purchasing2@freshinventory.local`) with the **development-only** password `Admin@12345`. Never use this password in production.
 

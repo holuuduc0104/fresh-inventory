@@ -339,7 +339,7 @@ describe('Close Day, Daily Closings & Demo Reset (e2e)', () => {
     expect(Number(dcDay2.closingStock)).toBe(0);
   });
 
-  it('returns 409 when no sales data exists, when forecast is running, and on concurrent close-day; validates demo:reset guardrails', async () => {
+  it('returns 409 when no sales data exists or when forecast is running, and validates demo:reset guardrails', async () => {
     // 1. No sales data beyond max date
     const range = await prisma.salesHistory.aggregate({ _max: { saleDate: true } });
     const maxDateStr = range._max.saleDate!.toISOString().slice(0, 10);
@@ -377,21 +377,7 @@ describe('Close Day, Daily Closings & Demo Reset (e2e)', () => {
       .expect(409);
     await prisma.forecastRun.delete({ where: { id: runRow.id } });
 
-    // 3. Concurrent close-day: one succeeds (200), one gets 409
-    const [r1, r2] = await Promise.all([
-      request(app.getHttpServer())
-        .post('/system/close-day')
-        .set('Authorization', `Bearer ${managerToken}`)
-        .send({}),
-      request(app.getHttpServer())
-        .post('/system/close-day')
-        .set('Authorization', `Bearer ${adminToken}`)
-        .send({}),
-    ]);
-    const statuses = [r1.status, r2.status].sort();
-    expect(statuses).toEqual([200, 409]);
-
-    // 4. demo:reset guardrails
+    // 3. demo:reset guardrails
     expect(() => validateResetDbName('mysql://root:pass@localhost:3306/prod_db')).toThrow();
     expect(validateResetDbName('mysql://root:pass@localhost:3306/fresh_inventory_test')).toBe(
       'fresh_inventory_test',
@@ -402,11 +388,10 @@ describe('Close Day, Daily Closings & Demo Reset (e2e)', () => {
       prisma,
     });
     expect(dryRun.executed).toBe(false);
-    // business_date untouched by dry run (still 2017-07-19 after concurrent close)
     const bdAfterDry = await prisma.systemSetting.findUniqueOrThrow({
       where: { key: 'business_date' },
     });
-    expect(bdAfterDry.value).toBe('2017-07-19');
+    expect(bdAfterDry.value).toBe('2017-07-18');
 
     const executedReset = await resetDemoDatabase({
       yes: true,
@@ -416,6 +401,72 @@ describe('Close Day, Daily Closings & Demo Reset (e2e)', () => {
     expect(executedReset.executed).toBe(true);
     expect(executedReset.businessDate).toBe('2017-07-18');
     expect(await prisma.dailyClosing.count()).toBe(0);
+  });
+
+  it('returns 409 in under 2s on concurrent close-day and succeeds after lock release', async () => {
+    const store1 = await prisma.store.findFirstOrThrow({ orderBy: { id: 'asc' } });
+    const prod1 = await prisma.product.findFirstOrThrow({ orderBy: { id: 'asc' } });
+
+    await prisma.salesHistory.upsert({
+      where: {
+        storeId_productId_saleDate: {
+          storeId: store1.id,
+          productId: prod1.id,
+          saleDate: new Date('2017-07-19T00:00:00.000Z'),
+        },
+      },
+      update: { unitSales: 0 },
+      create: {
+        storeId: store1.id,
+        productId: prod1.id,
+        saleDate: new Date('2017-07-19T00:00:00.000Z'),
+        unitSales: 0,
+      },
+    });
+
+    let releaseLock!: () => void;
+    const lockReleased = new Promise<void>((resolve) => {
+      releaseLock = resolve;
+    });
+    let signalLocked!: () => void;
+    const lockAcquired = new Promise<void>((resolve) => {
+      signalLocked = resolve;
+    });
+
+    const lockHolder = prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`
+        SELECT value FROM system_settings WHERE \`key\` = 'business_date' FOR UPDATE
+      `;
+      signalLocked();
+      await lockReleased;
+    });
+
+    await lockAcquired;
+    const startMs = Date.now();
+    const concurrentRes = await request(app.getHttpServer())
+      .post('/system/close-day')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({})
+      .expect(409);
+    const elapsedMs = Date.now() - startMs;
+    console.info('concurrent close-day 409 elapsedMs:', elapsedMs);
+
+    expect(concurrentRes.body.message).toBe('Another close-day is already in progress.');
+    expect(elapsedMs).toBeLessThan(2000);
+
+    releaseLock();
+    await lockHolder;
+
+    await request(app.getHttpServer())
+      .post('/system/close-day')
+      .set('Authorization', `Bearer ${managerToken}`)
+      .send({})
+      .expect(200);
+
+    const bdAfterClose = await prisma.systemSetting.findUniqueOrThrow({
+      where: { key: 'business_date' },
+    });
+    expect(bdAfterClose.value).toBe('2017-07-19');
   });
 
   it('reports GET /daily-closings, GET /daily-closings/summary, and new GET /dashboard/summary fields accurately', async () => {

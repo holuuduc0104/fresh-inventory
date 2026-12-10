@@ -81,26 +81,25 @@ async function main() {
         approvedCount += bulkRes.approved.length;
       }
 
-      // 3. Purchasing: GET /purchase-orders/ready and create PO per store
+      // 3. Purchasing: GET /purchase-orders/ready and create PO per (store, expected_delivery_date) group
       const readyRes = await apiJson<{
-        stores: Array<{
+        groups: Array<{
           store_id: number;
-          recommendations: Array<{ id: number }>;
+          recommendation_ids: number[];
         }>;
       }>('/purchase-orders/ready', { token: pToken });
 
       let posCreated = 0;
       let orderedQtyTotal = 0;
-      for (const s of readyRes.stores) {
-        const recIds = s.recommendations.map((r) => r.id);
-        if (recIds.length === 0) continue;
+      for (const grp of readyRes.groups) {
+        if (grp.recommendation_ids.length === 0) continue;
         const po = await apiJson<{
           id: number;
           items: Array<{ quantity: number }>;
         }>('/purchase-orders', {
           method: 'POST',
           token: pToken,
-          body: { store_id: s.store_id, recommendation_ids: recIds },
+          body: { store_id: grp.store_id, recommendation_ids: grp.recommendation_ids },
         });
         posCreated += 1;
         orderedQtyTotal += po.items.reduce((acc, it) => acc + it.quantity, 0);
