@@ -10,20 +10,11 @@ import {
   Prisma,
   PurchaseOrderStatus,
 } from '@prisma/client';
+import { addDaysUtc, toIsoDate } from '../../common/utils/delivery-date.js';
 import { ZERO, round3, toDecimal, toNum3 } from '../../common/utils/decimal.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { ProductParametersService } from '../product-parameters/product-parameters.service.js';
 import { BUSINESS_DATE_KEY, DEFAULT_BUSINESS_DATE } from './business-date.service.js';
-
-function addDaysUtc(base: Date, days: number): Date {
-  const d = new Date(base.getTime());
-  d.setUTCDate(d.getUTCDate() + days);
-  return d;
-}
-
-function toIsoDate(d: Date): string {
-  return d.toISOString().slice(0, 10);
-}
 
 function isLockContentionError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
@@ -52,11 +43,17 @@ export class CloseDayService {
   ) {}
 
   async closeDay(options: { autoReceiveDue: boolean; userId: number }) {
-    // Ensure business_date row exists before locking it inside the transaction
-    await this.prisma.$executeRaw`
-      INSERT IGNORE INTO system_settings (\`key\`, value, updated_at)
-      VALUES (${BUSINESS_DATE_KEY}, ${DEFAULT_BUSINESS_DATE}, NOW())
-    `;
+    // Check existence with a non-locking SELECT so we never block on an active row lock
+    const existingSetting = await this.prisma.systemSetting.findUnique({
+      where: { key: BUSINESS_DATE_KEY },
+      select: { key: true },
+    });
+    if (!existingSetting) {
+      await this.prisma.$executeRaw`
+        INSERT IGNORE INTO system_settings (\`key\`, value, updated_at)
+        VALUES (${BUSINESS_DATE_KEY}, ${DEFAULT_BUSINESS_DATE}, NOW())
+      `;
+    }
 
     try {
       return await this.prisma.$transaction(
@@ -488,7 +485,7 @@ export class CloseDayService {
       );
     } catch (err) {
       if (isLockContentionError(err)) {
-        throw new ConflictException('Close day is already in progress');
+        throw new ConflictException('Another close-day is already in progress.');
       }
       throw err;
     }
