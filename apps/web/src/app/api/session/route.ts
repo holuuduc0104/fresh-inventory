@@ -117,6 +117,7 @@ export async function GET() {
   const user = (await meRes.json()) as SessionUser;
 
   let businessDate = "2017-07-18";
+  let businessDateMax: string | null = null;
   try {
     const bdRes = await fetch(`${getApiBaseUrl()}/system/business-date`, {
       headers: { Authorization: `Bearer ${token}` },
@@ -127,12 +128,13 @@ export async function GET() {
       if (bd.business_date) {
         businessDate = bd.business_date;
       }
+      businessDateMax = bd.max_date ?? null;
     }
   } catch {
     // Keep default fallback only if business-date endpoint is unreachable
   }
 
-  return NextResponse.json({ user, businessDate }, { status: 200 });
+  return NextResponse.json({ user, businessDate, businessDateMax }, { status: 200 });
 }
 
 export async function DELETE() {

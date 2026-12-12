@@ -72,8 +72,7 @@ export function formatApiError(
     if (error.status === 403) {
       return {
         title: "Access restricted",
-        detail:
-          "Your role can view this data, but only Administrators and Inventory Managers can perform this action.",
+        detail: "Your role does not have permission to perform this action.",
       };
     }
     if (error.status === 409) {

@@ -62,9 +62,14 @@ To inspect the web design system locally in development mode, open [http://local
 - **Configuration**: set `API_URL=http://localhost:3001` in `apps/web/.env.local` (server-only; JWTs are never stored in `localStorage` or exposed to client JavaScript).
 - **Authentication & Proxy**: `/login` posts to `/api/session`, which authenticates against NestJS `POST /auth/login` and stores the JWT in an `httpOnly`, `SameSite=Lax` cookie (`fi_session`). Browser requests call `/api/proxy/[...path]`, which attaches the bearer token server-side, and `src/proxy.ts` redirects unauthenticated requests to `/login`.
 - **Pages by Role**:
-  - `Dashboard` (`/dashboard`) — all roles view summary metrics; `admin` and `inventory_manager` can trigger `POST /forecast-runs`.
+  - `Dashboard` (`/dashboard`) — all roles view summary metrics, `Yesterday` closing summary, and open orders; `admin` and `inventory_manager` can run forecasts (`POST /forecast-runs`) and close the business day (`POST /system/close-day`).
   - `Forecasts` (`/forecasts`) — all roles inspect 60-day sales history, 7-day demand forecasts, operating parameters, and current suggestions.
-  - `Recommendations` (`/recommendations`) — all roles view suggestions and detail panels; `admin` and `inventory_manager` can approve, change quantity, reject, and bulk-approve (`POST /recommendations/bulk-approve`).
+  - `Recommendations` (`/recommendations`) — all roles view suggestions and detail panels; `admin` and `inventory_manager` can approve, change quantity, reject, and bulk-approve (`POST /recommendations/bulk-approve`). Approved suggestions attached to a PO display `Ordered` with a link to the order.
+  - `Purchase orders` (`/purchase-orders`, `/purchase-orders/[id]`) — all roles view ready-to-order groups, order list, order details, and receipt history; `admin` and `purchasing_staff` can create single/bulk orders and cancel unreceived orders.
+  - `Receive goods` (`/purchase-orders/[id]/receive`) — `admin` and `purchasing_staff` record partial or full goods receipts against open POs (with default shelf-life expiry dates); `inventory_manager` sees an access-restricted notice.
+  - `Inventory` (`/inventory`) — all roles view sellable stock, items expiring within 2 days, expired stock on shelf, and batch source details (`PO-XXXXXX`, `Manual`, or `Demo stock`).
+- **Daily Operational Flow**: `Dashboard (Run forecast) -> Recommendations (Approve) -> Purchase orders (Ready -> Create order) -> Receive goods -> Inventory -> Dashboard (Close day) -> Run forecast`.
+- **Manual Test Guide (Vietnamese)**: See [docs/MANUAL_TEST_GUIDE.vi.md](docs/MANUAL_TEST_GUIDE.vi.md) for numbered test cases (`TC-01` to `TC-15`), verification queries, and demo reset instructions.
 
 ### 3. Full Stack in Docker (`db` + `ml` + `api` + `web`)
 

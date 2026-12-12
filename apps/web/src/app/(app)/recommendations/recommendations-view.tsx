@@ -34,6 +34,7 @@ import { useToast } from "@/components/ui/toast";
 import { formatApiError, proxyFetch } from "@/lib/api";
 import {
   familyLabel,
+  formatPoNumber,
   productLabel,
   productTableParts,
   storeLabel,
@@ -663,7 +664,9 @@ export function RecommendationsView() {
                     row.status === "rejected"
                       ? "rejected"
                       : row.status === "approved"
-                        ? "approved"
+                        ? row.purchase_order_id !== null
+                          ? "ordered"
+                          : "approved"
                         : "pending";
                   const fullStoreName = storeLabel(row.store);
                   const shortStoreName = storeShortLabel(row.store);
@@ -781,6 +784,15 @@ export function RecommendationsView() {
                       </TableCell>
                       <TableCell className="px-2 py-1.5 whitespace-nowrap">
                         <StatusText status={statusLabel} />
+                        {row.purchase_order_id !== null ? (
+                          <Link
+                            href={`/purchase-orders/${row.purchase_order_id}`}
+                            onClick={(e) => e.stopPropagation()}
+                            className="block text-xs font-medium text-kale underline underline-offset-2"
+                          >
+                            {formatPoNumber(row.purchase_order_id)}
+                          </Link>
+                        ) : null}
                       </TableCell>
                     </TableRow>
                   );

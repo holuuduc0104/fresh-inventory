@@ -16,6 +16,8 @@ const CORE_NAV_ITEMS: AppNavItem[] = [
   { href: "/dashboard", label: "Dashboard" },
   { href: "/forecasts", label: "Forecasts" },
   { href: "/recommendations", label: "Recommendations" },
+  { href: "/purchase-orders", label: "Purchase orders" },
+  { href: "/inventory", label: "Inventory" },
 ];
 
 function AuthenticatedShell({ children }: { children: React.ReactNode }) {

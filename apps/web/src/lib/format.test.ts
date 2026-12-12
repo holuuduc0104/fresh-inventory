@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  canManageOrders,
+  diffDaysIso,
   familyLabel,
+  formatDaysUntil,
+  formatPercent,
+  formatPoNumber,
   isSkuInProductLabel,
   productLabel,
   productTableParts,
@@ -105,5 +110,31 @@ describe("storeLabel and storeShortLabel", () => {
   it("strips parenthetical city in storeShortLabel", () => {
     expect(storeShortLabel({ name: "Store 3 (Quito)" })).toBe("Store 3");
     expect(storeShortLabel({ name: "Store 3" })).toBe("Store 3");
+  });
+});
+
+describe("order and date helpers", () => {
+  it("checks order permissions by role", () => {
+    expect(canManageOrders("admin")).toBe(true);
+    expect(canManageOrders("purchasing_staff")).toBe(true);
+    expect(canManageOrders("inventory_manager")).toBe(false);
+    expect(canManageOrders(null)).toBe(false);
+  });
+
+  it("formats PO numbers and relative days", () => {
+    expect(formatPoNumber(7)).toBe("PO-000007");
+    expect(formatPoNumber(123)).toBe("PO-000123");
+    expect(diffDaysIso("2017-07-18", "2017-07-20")).toBe(2);
+    expect(formatDaysUntil(0)).toBe("today");
+    expect(formatDaysUntil(1)).toBe("in 1 day");
+    expect(formatDaysUntil(3)).toBe("in 3 days");
+    expect(formatDaysUntil(-1)).toBe("1 day overdue");
+    expect(formatDaysUntil(-4)).toBe("4 days overdue");
+  });
+
+  it("formats percentages with one decimal place", () => {
+    expect(formatPercent(0.9881)).toBe("98.8%");
+    expect(formatPercent(1)).toBe("100.0%");
+    expect(formatPercent(null)).toBe("–");
   });
 });

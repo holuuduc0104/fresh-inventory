@@ -1,11 +1,17 @@
 import { cn } from "@/lib/utils";
 
-type RecommendationStatus = "pending" | "approved" | "rejected";
+type StatusValue =
+  | "pending"
+  | "approved"
+  | "ordered"
+  | "rejected"
+  | "partially_received"
+  | "received"
+  | "cancelled";
 
-const STATUS_META: Record<
-  RecommendationStatus,
-  { label: string; className: string }
-> = {
+type RecommendationStatus = StatusValue;
+
+const STATUS_META: Record<StatusValue, { label: string; className: string }> = {
   pending: {
     label: "Pending",
     className: "text-muted font-normal",
@@ -14,6 +20,22 @@ const STATUS_META: Record<
     label: "Approved",
     className: "text-kale font-medium",
   },
+  ordered: {
+    label: "Ordered",
+    className: "text-ink font-medium",
+  },
+  partially_received: {
+    label: "Partly received",
+    className: "text-expiry font-medium",
+  },
+  received: {
+    label: "Received",
+    className: "text-kale font-medium",
+  },
+  cancelled: {
+    label: "Cancelled",
+    className: "text-muted font-normal",
+  },
   rejected: {
     label: "Rejected",
     className: "text-stockout font-medium",
@@ -21,7 +43,7 @@ const STATUS_META: Record<
 };
 
 interface StatusTextProps {
-  status: RecommendationStatus;
+  status: StatusValue;
   className?: string;
 }
 
@@ -38,4 +60,9 @@ function StatusText({ status, className }: StatusTextProps) {
   );
 }
 
-export { StatusText, type RecommendationStatus, type StatusTextProps };
+export {
+  StatusText,
+  type StatusValue,
+  type RecommendationStatus,
+  type StatusTextProps,
+};

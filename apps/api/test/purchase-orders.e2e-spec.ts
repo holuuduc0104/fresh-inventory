@@ -581,4 +581,117 @@ describe('Purchase Orders, PO-Linked Receipts & on_order Forecasts (e2e)', () =>
     const po2After2 = await prisma.purchaseOrder.findUniqueOrThrow({ where: { id: po2.body.id } });
     expect(po2After2.status).toBe(PurchaseOrderStatus.received);
   });
+
+  it('exposes additive UI fields on /ready, GET /purchase-orders, and GET /purchase-orders/:id (including receipts)', async () => {
+    const stores = await prisma.store.findMany({ orderBy: { id: 'asc' } });
+    const prods = await prisma.product.findMany({ orderBy: { id: 'asc' } });
+    const store1 = stores[0];
+    const prod1 = prods[0];
+
+    await prisma.productParameter.upsert({
+      where: { productId_storeId: { productId: prod1.id, storeId: store1.id } },
+      update: { leadTimeDays: 1, shelfLifeDays: 4 },
+      create: {
+        productId: prod1.id,
+        storeId: store1.id,
+        leadTimeDays: 1,
+        shelfLifeDays: 4,
+        shortageCost: 2,
+        wasteCost: 1,
+        orderMultiple: 1,
+      },
+    });
+
+    const run = await prisma.forecastRun.create({
+      data: {
+        status: 'succeeded',
+        triggerType: 'manual',
+        modelName: 'lgbm_quantile',
+        modelVersion: 'test-v1',
+        originDate: new Date('2017-07-18T00:00:00.000Z'),
+      },
+    });
+
+    const rec = await prisma.replenishmentRecommendation.create({
+      data: {
+        runId: run.id,
+        storeId: store1.id,
+        productId: prod1.id,
+        recommendationDate: new Date('2017-07-18T00:00:00.000Z'),
+        recommendedQty: 12,
+        finalQty: 15,
+        coverDays: 2,
+        usableStock: 3,
+        orderUpToLevel: 18,
+        targetServiceLevel: 0.7,
+        riskFlag: 'stockout',
+        explanation: 'test',
+        status: 'approved',
+      },
+    });
+
+    const readyRes = await request(app.getHttpServer())
+      .get('/purchase-orders/ready')
+      .set('Authorization', `Bearer ${purchasingToken}`)
+      .expect(200);
+    expect(readyRes.body.groups.length).toBe(1);
+    const readyRec = readyRes.body.groups[0].recommendations[0];
+    expect(readyRec.recommended_qty).toBe(12);
+    expect(readyRec.final_qty).toBe(15);
+    expect(readyRec.product.family).toBe(prod1.category);
+
+    const created = await request(app.getHttpServer())
+      .post('/purchase-orders')
+      .set('Authorization', `Bearer ${purchasingToken}`)
+      .send({ store_id: store1.id, recommendation_ids: [rec.id] })
+      .expect(201);
+
+    // Partial receipt so receipts[] is populated
+    const poItemId = created.body.items[0].id as number;
+    await request(app.getHttpServer())
+      .post('/goods-receipts')
+      .set('Authorization', `Bearer ${purchasingToken}`)
+      .send({
+        items: [
+          {
+            store_id: store1.id,
+            product_id: prod1.id,
+            quantity: 6,
+            purchase_order_item_id: poItemId,
+          },
+        ],
+      })
+      .expect(201);
+
+    const listRes = await request(app.getHttpServer())
+      .get('/purchase-orders')
+      .set('Authorization', `Bearer ${managerToken}`)
+      .expect(200);
+    const row = listRes.body.items.find((r: { id: number }) => r.id === created.body.id);
+    expect(row).toBeDefined();
+    expect(row.lines_count).toBe(1);
+    expect(row.units_ordered).toBe(15);
+    expect(row.units_received).toBe(6);
+    expect(row.expected_delivery_date).toBe('2017-07-19');
+    expect(row.created_at).toBeTruthy();
+    expect(typeof row.created_by).toBe('string');
+
+    const detailRes = await request(app.getHttpServer())
+      .get(`/purchase-orders/${created.body.id}`)
+      .set('Authorization', `Bearer ${managerToken}`)
+      .expect(200);
+    expect(detailRes.body.expected_delivery_date).toBe('2017-07-19');
+    expect(typeof detailRes.body.created_by).toBe('string');
+    const detailItem = detailRes.body.items[0];
+    expect(detailItem.product.family).toBe(prod1.category);
+    expect(detailItem.lead_time_days).toBe(1);
+    expect(detailItem.shelf_life_days).toBe(4);
+    expect(detailItem.default_expiry_date).toBe('2017-07-22'); // 2017-07-18 + 4
+    expect(detailItem.ordered_quantity).toBe(15);
+    expect(detailItem.received_quantity).toBe(6);
+    expect(detailItem.remaining_quantity).toBe(9);
+    expect(detailRes.body.receipts.length).toBe(1);
+    expect(detailRes.body.receipts[0].quantity_received).toBe(6);
+    expect(detailRes.body.receipts[0].expiry_date).toBe('2017-07-22');
+  });
 });
