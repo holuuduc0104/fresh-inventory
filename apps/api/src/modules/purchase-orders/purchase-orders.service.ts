@@ -11,36 +11,42 @@ import {
   PurchaseOrderStatus,
   RecommendationStatus,
 } from '@prisma/client';
-import { computeExpectedDeliveryDate, toIsoDate } from '../../common/utils/delivery-date.js';
+import {
+  addDaysUtc,
+  computeExpectedDeliveryDate,
+  toIsoDate,
+} from '../../common/utils/delivery-date.js';
 import { ZERO, round3, toDecimal, toNum3 } from '../../common/utils/decimal.js';
+import { formatPoNumber } from '../../common/utils/po-number.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { ProductParametersService } from '../product-parameters/product-parameters.service.js';
 import { BusinessDateService } from '../system/business-date.service.js';
 import { CreatePurchaseOrderDto } from './dto/create-purchase-order.dto.js';
 import { QueryPurchaseOrdersDto } from './dto/query-purchase-orders.dto.js';
 
-export function formatPoNumber(id: number): string {
-  return `PO-${String(id).padStart(6, '0')}`;
-}
+export { formatPoNumber };
 
-function serializePoItem(item: {
-  id: number;
-  purchaseOrderId: number;
-  productId: number;
-  quantity: Prisma.Decimal;
-  receivedQuantity: Prisma.Decimal;
-  recommendationId: number | null;
-  createdAt: Date;
-  updatedAt: Date;
-  product?: { id: number; sku: string; name: string; category: string; unit?: string };
-  recommendation?: {
+function serializePoItem(
+  item: {
     id: number;
-    recommendedQty: Prisma.Decimal;
-    finalQty: Prisma.Decimal | null;
-    status: RecommendationStatus;
-    riskFlag: string;
-  } | null;
-}) {
+    purchaseOrderId: number;
+    productId: number;
+    quantity: Prisma.Decimal;
+    receivedQuantity: Prisma.Decimal;
+    recommendationId: number | null;
+    createdAt: Date;
+    updatedAt: Date;
+    product?: { id: number; sku: string; name: string; category: string; unit?: string };
+    recommendation?: {
+      id: number;
+      recommendedQty: Prisma.Decimal;
+      finalQty: Prisma.Decimal | null;
+      status: RecommendationStatus;
+      riskFlag: string;
+    } | null;
+  },
+  params?: { leadTimeDays: number; shelfLifeDays: number; defaultExpiryDate: string },
+) {
   const qtyDec = toDecimal(item.quantity);
   const recDec = toDecimal(item.receivedQuantity);
   const remDec = Prisma.Decimal.max(ZERO, qtyDec.sub(recDec));
@@ -49,11 +55,19 @@ function serializePoItem(item: {
     purchaseOrderId: item.purchaseOrderId,
     productId: item.productId,
     quantity: toNum3(qtyDec),
+    ordered_quantity: toNum3(qtyDec),
     received_quantity: toNum3(recDec),
     remaining_quantity: toNum3(remDec),
     recommendation_id: item.recommendationId,
-    product: item.product,
+    product: item.product ? { ...item.product, family: item.product.category } : undefined,
     recommendation: item.recommendation ?? null,
+    ...(params
+      ? {
+          lead_time_days: params.leadTimeDays,
+          shelf_life_days: params.shelfLifeDays,
+          default_expiry_date: params.defaultExpiryDate,
+        }
+      : {}),
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,
   };
@@ -113,8 +127,10 @@ export class PurchaseOrdersService {
         recommendations: Array<{
           id: number;
           product_id: number;
-          product: { id: number; sku: string; name: string; category: string };
+          product: { id: number; sku: string; name: string; category: string; family: string };
           quantity: number;
+          recommended_qty: number;
+          final_qty: number | null;
           risk_flag: string;
           lead_time_days: number;
           expected_delivery_date: string;
@@ -158,8 +174,10 @@ export class PurchaseOrdersService {
       group.recommendations.push({
         id: rec.id,
         product_id: rec.productId,
-        product: rec.product,
+        product: { ...rec.product, family: rec.product.category },
         quantity: toNum3(qtyDec),
+        recommended_qty: toNum3(toDecimal(rec.recommendedQty)),
+        final_qty: rec.finalQty !== null ? toNum3(toDecimal(rec.finalQty)) : null,
         risk_flag: rec.riskFlag,
         lead_time_days: eff.leadTimeDays,
         expected_delivery_date: deliveryDateStr,
@@ -312,7 +330,7 @@ export class PurchaseOrdersService {
       return {
         ...created,
         po_number: formatPoNumber(created.id),
-        items: created.items.map(serializePoItem),
+        items: created.items.map((item) => serializePoItem(item)),
       };
     });
   }
@@ -372,9 +390,15 @@ export class PurchaseOrdersService {
         ...po,
         po_number: formatPoNumber(po.id),
         item_count: poItems.length,
+        lines_count: poItems.length,
         total_quantity: toNum3(totalQty),
+        units_ordered: toNum3(totalQty),
         received_quantity: toNum3(receivedQty),
+        units_received: toNum3(receivedQty),
         remaining_quantity: toNum3(remainingQty),
+        expected_delivery_date: toIsoDate(po.expectedDeliveryDate),
+        created_at: po.createdAt,
+        created_by: po.createdByUser?.name ?? null,
       };
     });
 
@@ -382,6 +406,7 @@ export class PurchaseOrdersService {
   }
 
   async findOne(id: number) {
+    const businessDate = await this.businessDateService.getBusinessDate();
     const po = await this.prisma.purchaseOrder.findUnique({
       where: { id },
       include: {
@@ -400,6 +425,18 @@ export class PurchaseOrdersService {
                 riskFlag: true,
               },
             },
+            batches: {
+              orderBy: [{ receivedAt: 'asc' }, { id: 'asc' }],
+              select: {
+                id: true,
+                batchCode: true,
+                quantityReceived: true,
+                quantityOnHand: true,
+                receivedAt: true,
+                expiryDate: true,
+                receivedByUser: { select: { id: true, name: true } },
+              },
+            },
           },
         },
       },
@@ -408,10 +445,47 @@ export class PurchaseOrdersService {
       throw new NotFoundException(`PurchaseOrder ${id} not found`);
     }
 
+    const enrichedItems = await Promise.all(
+      po.items.map(async (item) => {
+        const eff = await this.productParametersService.getEffectiveParameters(
+          item.productId,
+          po.storeId,
+        );
+        const defaultExpiryDate = toIsoDate(addDaysUtc(businessDate, eff.shelfLifeDays));
+        return serializePoItem(item, {
+          leadTimeDays: eff.leadTimeDays,
+          shelfLifeDays: eff.shelfLifeDays,
+          defaultExpiryDate,
+        });
+      }),
+    );
+
+    const receipts = po.items
+      .flatMap((item) =>
+        item.batches.map((b) => ({
+          id: b.id,
+          batch_code: b.batchCode,
+          purchase_order_item_id: item.id,
+          product_id: item.productId,
+          product: { ...item.product, family: item.product.category },
+          quantity_received: toNum3(toDecimal(b.quantityReceived)),
+          received_at: toIsoDate(b.receivedAt),
+          expiry_date: toIsoDate(b.expiryDate),
+          received_by: b.receivedByUser?.name ?? null,
+          _sortTime: b.receivedAt.getTime(),
+        })),
+      )
+      .sort((a, b) => a._sortTime - b._sortTime || a.id - b.id)
+      .map(({ _sortTime: _ignored, ...rest }) => rest);
+
     return {
       ...po,
       po_number: formatPoNumber(po.id),
-      items: po.items.map(serializePoItem),
+      expected_delivery_date: toIsoDate(po.expectedDeliveryDate),
+      created_at: po.createdAt,
+      created_by: po.createdByUser?.name ?? null,
+      items: enrichedItems,
+      receipts,
     };
   }
 
@@ -472,7 +546,7 @@ export class PurchaseOrdersService {
       return {
         ...updated,
         po_number: formatPoNumber(updated.id),
-        items: updated.items.map(serializePoItem),
+        items: updated.items.map((item) => serializePoItem(item)),
       };
     });
   }

@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { Prisma, PurchaseOrderStatus } from '@prisma/client';
 import { ZERO, round3, toDecimal, toNum3 } from '../../common/utils/decimal.js';
+import { formatPoNumber } from '../../common/utils/po-number.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { ProductParametersService } from '../product-parameters/product-parameters.service.js';
 import { BusinessDateService } from '../system/business-date.service.js';
@@ -208,19 +209,33 @@ export class InventoryService {
         : {}),
     };
 
-    const [items, total] = await Promise.all([
+    const [rawItems, total] = await Promise.all([
       this.prisma.inventoryBatch.findMany({
         where,
         skip,
         take: limit,
         orderBy: [{ expiryDate: 'asc' }, { id: 'asc' }],
         include: {
-          store: { select: { id: true, code: true, name: true } },
+          store: { select: { id: true, code: true, name: true, city: true } },
           product: { select: { id: true, sku: true, name: true, category: true } },
+          purchaseOrderItem: { select: { id: true, purchaseOrderId: true } },
         },
       }),
       this.prisma.inventoryBatch.count({ where }),
     ]);
+
+    const items = rawItems.map(({ purchaseOrderItem, ...b }) => {
+      const purchaseOrderId = purchaseOrderItem?.purchaseOrderId ?? null;
+      const poNumber = purchaseOrderId !== null ? formatPoNumber(purchaseOrderId) : null;
+      const source =
+        poNumber ?? (b.batchCode.startsWith('DEMO-') ? 'Demo stock' : 'Manual');
+      return {
+        ...b,
+        purchase_order_id: purchaseOrderId,
+        po_number: poNumber,
+        source,
+      };
+    });
 
     return { items, total, page, limit };
   }
@@ -230,16 +245,27 @@ export class InventoryService {
     const limit = query.limit ?? 20;
     const today = await this.businessDateService.getBusinessDate();
     const soonLimit = addDaysUtc(today, 2);
+    const trimmedQ = query.q?.trim();
+
+    const productFilter: Prisma.ProductWhereInput = {
+      ...(query.family ? { category: query.family } : {}),
+      ...(trimmedQ
+        ? {
+            OR: [{ sku: { contains: trimmedQ } }, { name: { contains: trimmedQ } }],
+          }
+        : {}),
+    };
 
     const batches = await this.prisma.inventoryBatch.findMany({
       where: {
         quantityOnHand: { gt: 0 },
         ...(query.store_id !== undefined ? { storeId: query.store_id } : {}),
         ...(query.product_id !== undefined ? { productId: query.product_id } : {}),
+        ...(Object.keys(productFilter).length > 0 ? { product: productFilter } : {}),
       },
       orderBy: [{ storeId: 'asc' }, { productId: 'asc' }, { expiryDate: 'asc' }],
       include: {
-        store: { select: { id: true, code: true, name: true } },
+        store: { select: { id: true, code: true, name: true, city: true } },
         product: { select: { id: true, sku: true, name: true, category: true } },
       },
     });
@@ -247,7 +273,7 @@ export class InventoryService {
     type StockAgg = {
       store_id: number;
       product_id: number;
-      store: { id: number; code: string; name: string };
+      store: { id: number; code: string; name: string; city: string };
       product: { id: number; sku: string; name: string; category: string };
       usable_quantity: number;
       expiring_soon_quantity: number;
