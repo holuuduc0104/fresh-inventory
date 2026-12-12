@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { AddressInfo } from 'node:net';
-import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { INestApplication, Logger, ValidationPipe } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { ForecastRunStatus, ForecastTriggerType } from '@prisma/client';
 import request from 'supertest';
@@ -43,6 +43,7 @@ describe('Forecast Runs & Read APIs (e2e with ML stub)', () => {
 
   const prevMlUrl = process.env.ML_SERVICE_URL;
   const prevMlTimeout = process.env.ML_TIMEOUT_MS;
+  const prevRetryDelays = process.env.ML_RETRY_DELAYS_MS;
 
   async function loginAs(email: string): Promise<string> {
     const res = await request(app.getHttpServer())
@@ -155,6 +156,7 @@ describe('Forecast Runs & Read APIs (e2e with ML stub)', () => {
     const addr = stubServer.address() as AddressInfo;
     process.env.ML_SERVICE_URL = `http://127.0.0.1:${addr.port}`;
     process.env.ML_TIMEOUT_MS = '5000';
+    process.env.ML_RETRY_DELAYS_MS = '20,40';
 
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
@@ -193,6 +195,8 @@ describe('Forecast Runs & Read APIs (e2e with ML stub)', () => {
     else process.env.ML_SERVICE_URL = prevMlUrl;
     if (prevMlTimeout === undefined) delete process.env.ML_TIMEOUT_MS;
     else process.env.ML_TIMEOUT_MS = prevMlTimeout;
+    if (prevRetryDelays === undefined) delete process.env.ML_RETRY_DELAYS_MS;
+    else process.env.ML_RETRY_DELAYS_MS = prevRetryDelays;
   });
 
   it('runs forecast successfully, passes only unexpired stock to ML, writes forecasts + recommendations with readable explanation, and supports GET filters', async () => {
@@ -340,6 +344,7 @@ describe('Forecast Runs & Read APIs (e2e with ML stub)', () => {
     expect(errRes.body.code).toBe('ML_ERROR');
     expect(errRes.body.message).toBe('The forecasting service returned an error.');
     expect(errRes.body.cause).toBe('HTTP_500');
+    expect(forecastHits).toBe(1); // ML answered: no retry
 
     const runsAfterErr = await prisma.forecastRun.findMany();
     expect(runsAfterErr).toHaveLength(1);
@@ -360,6 +365,7 @@ describe('Forecast Runs & Read APIs (e2e with ML stub)', () => {
     expect(timeoutRes.body.code).toBe('ML_UNREACHABLE');
     expect(timeoutRes.body.message).toBe('The forecasting service could not be reached.');
     expect(timeoutRes.body.cause).toBe('ML_TIMEOUT');
+    expect(forecastHits).toBe(2); // processing timeout: no retry
 
     const runsAfterTimeout = await prisma.forecastRun.findMany({ orderBy: { id: 'desc' } });
     expect(runsAfterTimeout).toHaveLength(2);
@@ -391,8 +397,48 @@ describe('Forecast Runs & Read APIs (e2e with ML stub)', () => {
 
     const [run] = await prisma.forecastRun.findMany();
     expect(run.status).toBe('failed');
-    expect(run.errorMessage).toMatch(/^ECONNREFUSED: .*GET http:\/\/127\.0\.0\.1:\d+\/health/);
+    expect(run.errorMessage).toMatch(/^ECONNREFUSED: .*GET http:\/\/127\.0\.0\.1:\d+\/health, attempt 3\/3/);
     expect(run.errorMessage).not.toBe('fetch failed');
+  });
+
+  it('retries a dropped connection to ML and then succeeds', async () => {
+    dropForecastRequests = 1;
+    const warn = vi.spyOn(Logger.prototype, 'warn');
+    let res: request.Response;
+    try {
+      res = await request(app.getHttpServer())
+        .post('/forecast-runs')
+        .set('Authorization', `Bearer ${managerToken}`)
+        .expect(201);
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringMatching(/retrying in 20 ms: POST .*\/forecast\/run attempt=1\/3 .*cause\.code=(UND_ERR_SOCKET|ECONNRESET)/),
+      );
+    } finally {
+      warn.mockRestore();
+    }
+
+    expect(res.body.run.status).toBe('succeeded');
+    expect(forecastHits).toBe(2);
+    expect(await prisma.demandForecast.count()).toBeGreaterThan(0);
+  });
+
+  it('returns 502 "could not be reached" and fails the run when every retry is dropped', async () => {
+    dropForecastRequests = 10;
+    const res = await request(app.getHttpServer())
+      .post('/forecast-runs')
+      .set('Authorization', `Bearer ${managerToken}`)
+      .expect(502);
+
+    expect(res.body.code).toBe('ML_UNREACHABLE');
+    expect(res.body.message).toBe('The forecasting service could not be reached.');
+    expect(['UND_ERR_SOCKET', 'ECONNRESET']).toContain(res.body.cause);
+    expect(forecastHits).toBe(3); // 1 attempt + 2 retries
+
+    const [run] = await prisma.forecastRun.findMany();
+    expect(run.status).toBe('failed');
+    expect(run.errorMessage).toMatch(/^(UND_ERR_SOCKET|ECONNRESET): .*POST .*\/forecast\/run, attempt 3\/3/);
+    expect(await prisma.demandForecast.count()).toBe(0);
+    expect(await prisma.replenishmentRecommendation.count()).toBe(0);
   });
 
   it('returns 500 "could not be saved" and rolls back when saving the ML result fails', async () => {

@@ -114,6 +114,19 @@ export function describeFetchError(err: unknown): FetchErrorInfo {
   return { code, name, message, causeCode, causeMessage };
 }
 
+/**
+ * Connection failures where ML did not process the request (refused, reset, socket closed
+ * before a response, connect timeout). Only these are retried. Not retried: ENOTFOUND (a
+ * configuration error), ML_TIMEOUT (ML may still be working), HTTP errors and bad bodies.
+ */
+const RETRYABLE_CODES = new Set([
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'UND_ERR_SOCKET',
+  'UND_ERR_CONNECT_TIMEOUT',
+]);
+const DEFAULT_RETRY_DELAYS_MS = [1000, 3000];
+
 /** Drops credentials and query from a URL before it is logged or stored. */
 function safeUrl(raw: string): string {
   try {
@@ -147,6 +160,17 @@ export class MlClientService {
     return Number.isFinite(parsed) && parsed > 0 ? parsed : 120000;
   }
 
+  /** Waits between attempts; ML_RETRY_DELAYS_MS="1000,3000" by default, "" disables retries. */
+  private getRetryDelaysMs(): number[] {
+    const raw =
+      process.env.ML_RETRY_DELAYS_MS ?? this.configService.get<string>('ML_RETRY_DELAYS_MS');
+    if (raw === undefined) return DEFAULT_RETRY_DELAYS_MS;
+    return raw
+      .split(',')
+      .map((s) => Number.parseInt(s.trim(), 10))
+      .filter((n) => Number.isFinite(n) && n >= 0);
+  }
+
   async getHealth(): Promise<MlHealthResponse> {
     return this.requestJson<MlHealthResponse>('GET', '/health', undefined, {
       timeoutMs: Math.min(this.getTimeoutMs(), 10000),
@@ -168,29 +192,46 @@ export class MlClientService {
     const url = `${this.getBaseUrl()}${path}`;
     const target = `${method} ${safeUrl(url)}`;
     const body = payload === undefined ? undefined : JSON.stringify(payload);
-    const startedAt = Date.now();
+    const retryDelaysMs = this.getRetryDelaysMs();
+    const maxAttempts = retryDelaysMs.length + 1;
 
-    let res: Response;
-    try {
-      res = await fetch(url, {
-        method,
-        ...(body === undefined
-          ? {}
-          : { headers: { 'Content-Type': 'application/json' }, body }),
-        signal: AbortSignal.timeout(opts.timeoutMs),
-      });
-    } catch (err) {
-      const info = describeFetchError(err);
-      const elapsedMs = Date.now() - startedAt;
-      const summary =
-        `${info.code}: ${info.causeMessage ?? info.message} ` +
-        `(${target}, after ${elapsedMs} ms, timeout ${opts.timeoutMs} ms)`;
-      this.logger.error(
-        `ML request failed: ${target} name=${info.name} message="${info.message}" ` +
+    let res: Response | undefined;
+    let startedAt = Date.now();
+    for (let attempt = 1; res === undefined; attempt += 1) {
+      startedAt = Date.now();
+      try {
+        res = await fetch(url, {
+          method,
+          ...(body === undefined
+            ? {}
+            : { headers: { 'Content-Type': 'application/json' }, body }),
+          signal: AbortSignal.timeout(opts.timeoutMs),
+        });
+      } catch (err) {
+        const info = describeFetchError(err);
+        const elapsedMs = Date.now() - startedAt;
+        const details =
+          `${target} attempt=${attempt}/${maxAttempts} name=${info.name} message="${info.message}" ` +
           `cause.code=${info.causeCode ?? '-'} cause.message="${info.causeMessage ?? '-'}" ` +
-          `elapsedMs=${elapsedMs} timeoutMs=${opts.timeoutMs} bodyBytes=${body?.length ?? 0}`,
-      );
-      throw new MlServiceError('unreachable', info.code, summary);
+          `elapsedMs=${elapsedMs} timeoutMs=${opts.timeoutMs} bodyBytes=${body?.length ?? 0}`;
+
+        if (RETRYABLE_CODES.has(info.code) && attempt < maxAttempts) {
+          const delayMs = retryDelaysMs[attempt - 1];
+          this.logger.warn(`ML request failed, retrying in ${delayMs} ms: ${details}`);
+          await new Promise((resolve) => setTimeout(resolve, delayMs));
+          continue;
+        }
+
+        const hint =
+          info.code === 'ENOTFOUND'
+            ? ' Hint: check ML_SERVICE_URL; the host "ml" only resolves inside Docker.'
+            : '';
+        this.logger.error(`ML request failed: ${details}.${hint}`);
+        const summary =
+          `${info.code}: ${info.causeMessage ?? info.message} ` +
+          `(${target}, attempt ${attempt}/${maxAttempts}, after ${elapsedMs} ms, timeout ${opts.timeoutMs} ms)`;
+        throw new MlServiceError('unreachable', info.code, summary);
+      }
     }
 
     let text: string;
