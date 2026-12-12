@@ -9,7 +9,7 @@ import { AppModule } from '../src/app.module.js';
 import { PrismaService } from '../src/prisma/prisma.service.js';
 import { resetTestOperationalData } from './helpers/db-cleanup.js';
 
-type StubMode = 'ok' | 'error' | 'delay';
+type StubMode = 'ok' | 'error' | 'delay' | 'bad-data';
 
 describe('Forecast Runs & Read APIs (e2e with ML stub)', () => {
   let app: INestApplication<App>;
@@ -21,6 +21,9 @@ describe('Forecast Runs & Read APIs (e2e with ML stub)', () => {
   let stubServer: http.Server;
   let stubMode: StubMode = 'ok';
   let stubDelayMs = 600;
+  /** How many upcoming POST /forecast/run requests the stub drops by destroying the socket. */
+  let dropForecastRequests = 0;
+  let forecastHits = 0;
   let lastMlPayload: {
     origin_date: string;
     items: Array<{
@@ -65,6 +68,12 @@ describe('Forecast Runs & Read APIs (e2e with ML stub)', () => {
       }
 
       if (req.method === 'POST' && req.url === '/forecast/run') {
+        forecastHits += 1;
+        if (dropForecastRequests > 0) {
+          dropForecastRequests -= 1;
+          req.socket.destroy();
+          return;
+        }
         const chunks: Buffer[] = [];
         req.on('data', (c: Buffer) => chunks.push(c));
         req.on('end', () => {
@@ -88,7 +97,8 @@ describe('Forecast Runs & Read APIs (e2e with ML stub)', () => {
                   item_nbr: it.item_nbr,
                   horizon: h,
                   p10: 5,
-                  p50: 10,
+                  // 'bad-data' makes the DB insert fail after ML succeeded.
+                  p50: stubMode === 'bad-data' ? null : 10,
                   p90: 16,
                 });
               }
@@ -167,6 +177,8 @@ describe('Forecast Runs & Read APIs (e2e with ML stub)', () => {
 
   afterEach(async () => {
     stubMode = 'ok';
+    dropForecastRequests = 0;
+    forecastHits = 0;
     process.env.ML_TIMEOUT_MS = '5000';
     lastMlPayload = null;
     await resetTestOperationalData(prisma);
@@ -317,33 +329,82 @@ describe('Forecast Runs & Read APIs (e2e with ML stub)', () => {
   });
 
   it('marks run as failed, rolls back rows, and returns 502 when ML returns error or times out', async () => {
-    // 1. ML HTTP 500
+    // 1. ML HTTP 500: "returned an error"
     stubMode = 'error';
-    await request(app.getHttpServer())
+    const errRes = await request(app.getHttpServer())
       .post('/forecast-runs')
       .set('Authorization', `Bearer ${managerToken}`)
       .expect(502);
+    expect(errRes.body.code).toBe('ML_ERROR');
+    expect(errRes.body.message).toBe('The forecasting service returned an error.');
+    expect(errRes.body.cause).toBe('HTTP_500');
 
     const runsAfterErr = await prisma.forecastRun.findMany();
     expect(runsAfterErr).toHaveLength(1);
     expect(runsAfterErr[0].status).toBe('failed');
-    expect(runsAfterErr[0].errorMessage).toContain('500');
+    expect(runsAfterErr[0].errorMessage).toMatch(/^HTTP_500: .*Simulated ML failure.*POST http:\/\/127\.0\.0\.1:\d+\/forecast\/run/);
     expect(await prisma.demandForecast.count()).toBe(0);
     expect(await prisma.replenishmentRecommendation.count()).toBe(0);
 
-    // 2. ML timeout
+    // 2. ML timeout: "could not be reached", with the timeout as root cause
     stubMode = 'delay';
     stubDelayMs = 600;
     process.env.ML_TIMEOUT_MS = '150';
 
-    await request(app.getHttpServer())
+    const timeoutRes = await request(app.getHttpServer())
       .post('/forecast-runs')
       .set('Authorization', `Bearer ${managerToken}`)
       .expect(502);
+    expect(timeoutRes.body.code).toBe('ML_UNREACHABLE');
+    expect(timeoutRes.body.message).toBe('The forecasting service could not be reached.');
+    expect(timeoutRes.body.cause).toBe('ML_TIMEOUT');
 
     const runsAfterTimeout = await prisma.forecastRun.findMany({ orderBy: { id: 'desc' } });
     expect(runsAfterTimeout).toHaveLength(2);
     expect(runsAfterTimeout[0].status).toBe('failed');
+    expect(runsAfterTimeout[0].errorMessage).toMatch(/^ML_TIMEOUT: .*timeout 150 ms/);
+    expect(await prisma.demandForecast.count()).toBe(0);
+    expect(await prisma.replenishmentRecommendation.count()).toBe(0);
+  });
+
+  it('stores the root network code, not just "fetch failed", when ML refuses the connection', async () => {
+    // A port that was just bound and released: nothing listens there.
+    const closed = http.createServer();
+    await new Promise<void>((resolve) => closed.listen(0, '127.0.0.1', () => resolve()));
+    const closedPort = (closed.address() as AddressInfo).port;
+    await new Promise<void>((resolve) => closed.close(() => resolve()));
+
+    const stubUrl = process.env.ML_SERVICE_URL;
+    process.env.ML_SERVICE_URL = `http://127.0.0.1:${closedPort}`;
+    try {
+      const res = await request(app.getHttpServer())
+        .post('/forecast-runs')
+        .set('Authorization', `Bearer ${managerToken}`)
+        .expect(502);
+      expect(res.body.code).toBe('ML_UNREACHABLE');
+      expect(res.body.cause).toBe('ECONNREFUSED');
+    } finally {
+      process.env.ML_SERVICE_URL = stubUrl;
+    }
+
+    const [run] = await prisma.forecastRun.findMany();
+    expect(run.status).toBe('failed');
+    expect(run.errorMessage).toMatch(/^ECONNREFUSED: .*GET http:\/\/127\.0\.0\.1:\d+\/health/);
+    expect(run.errorMessage).not.toBe('fetch failed');
+  });
+
+  it('returns 500 "could not be saved" and rolls back when saving the ML result fails', async () => {
+    stubMode = 'bad-data';
+    const res = await request(app.getHttpServer())
+      .post('/forecast-runs')
+      .set('Authorization', `Bearer ${managerToken}`)
+      .expect(500);
+    expect(res.body.code).toBe('FORECAST_SAVE_FAILED');
+    expect(res.body.message).toBe('The forecast could not be saved.');
+
+    const [run] = await prisma.forecastRun.findMany();
+    expect(run.status).toBe('failed');
+    expect(run.errorMessage).toMatch(/^INTERNAL /);
     expect(await prisma.demandForecast.count()).toBe(0);
     expect(await prisma.replenishmentRecommendation.count()).toBe(0);
   });
