@@ -119,3 +119,10 @@ docker compose run --rm ml python -m pytest -v
 - Start MySQL and FastAPI ML service: `docker compose up -d db ml` (ML exposes `http://localhost:8000`, `GET /health`, `POST /forecast/run`, loading pre-trained models from `ml/artifacts/models` read-only without retraining).
 - Default **business date** (`system_settings.business_date`) is `2017-07-18` (end of validation window). `npm run seed:demo-stock` seeds idempotent initial batches (`DEMO-...`) using `avg7 * (lead_time_days + 1)`.
 - Scheduled forecast cron is disabled by default (`FORECAST_CRON_ENABLED=false` in `apps/api/.env`).
+
+### 7. Troubleshooting
+
+**"Forecasting service unavailable" while the `ml` container is healthy.** The container's health check runs inside Docker, so it can pass while the API on the host cannot reach the service. Find the root cause first: the API logs it (`MlClientService`), and `forecast_runs.error_message` stores the short code, for example `ENOTFOUND`, `ECONNREFUSED`, `ML_TIMEOUT` or `HTTP_500`.
+
+- `ENOTFOUND ... ml`: the API used `http://ml:8000`, a name that only resolves inside Docker. Set `ML_SERVICE_URL=http://127.0.0.1:8000` in `apps/api/.env` and restart the API. `apps/api/.env` takes precedence over the root `.env`, which is for Docker Compose only.
+- Other connection errors: check the service from the host, `curl.exe http://127.0.0.1:8000/health` (expect HTTP 200). If it fails, run `docker compose restart ml`. If it still fails, run `wsl --shutdown`, reopen Docker Desktop, then run `docker compose up -d`.
