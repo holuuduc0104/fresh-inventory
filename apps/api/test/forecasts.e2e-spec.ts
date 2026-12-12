@@ -77,7 +77,9 @@ describe('Forecast Runs & Read APIs (e2e with ML stub)', () => {
         const chunks: Buffer[] = [];
         req.on('data', (c: Buffer) => chunks.push(c));
         req.on('end', () => {
-          lastMlPayload = JSON.parse(Buffer.concat(chunks).toString('utf-8'));
+          // Kept per request: a delayed response can fire after afterEach cleared lastMlPayload.
+          const payload = JSON.parse(Buffer.concat(chunks).toString('utf-8')) as NonNullable<typeof lastMlPayload>;
+          lastMlPayload = payload;
 
           const respond = () => {
             if (stubMode === 'error') {
@@ -85,7 +87,7 @@ describe('Forecast Runs & Read APIs (e2e with ML stub)', () => {
               res.end(JSON.stringify({ detail: 'Simulated ML failure' }));
               return;
             }
-            const items = lastMlPayload!.items;
+            const items = payload.items;
             const forecasts: Array<Record<string, unknown>> = [];
             const recommendations: Array<Record<string, unknown>> = [];
 
@@ -125,7 +127,7 @@ describe('Forecast Runs & Read APIs (e2e with ML stub)', () => {
             res.writeHead(200, { 'Content-Type': 'application/json' });
             res.end(
               JSON.stringify({
-                origin_date: lastMlPayload!.origin_date,
+                origin_date: payload.origin_date,
                 model_version: 'stub-v1',
                 forecasts,
                 recommendations,
