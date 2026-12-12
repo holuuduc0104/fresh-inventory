@@ -2,16 +2,22 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { canManageForecasts, formatBusinessDate } from "@/lib/format";
+import {
+  canManageForecasts,
+  canManageOrders as checkCanManageOrders,
+  formatBusinessDate,
+} from "@/lib/format";
 import type { SessionResponse, SessionUser } from "@/types/api";
 
 interface SessionContextValue {
   user: SessionUser | null;
   businessDate: string | null;
+  businessDateMax: string | null;
   businessDateFormatted: string;
   loading: boolean;
   error: string | null;
   canAct: boolean;
+  canManageOrders: boolean;
   refreshSession: () => Promise<void>;
   signOut: () => Promise<void>;
 }
@@ -22,6 +28,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [user, setUser] = React.useState<SessionUser | null>(null);
   const [businessDate, setBusinessDate] = React.useState<string | null>(null);
+  const [businessDateMax, setBusinessDateMax] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -77,6 +84,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         setError(null);
         setUser(result.data.user);
         setBusinessDate(result.data.businessDate);
+        setBusinessDateMax(result.data.businessDateMax ?? null);
       }
       setLoading(false);
     });
@@ -108,6 +116,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     } else if (result.data) {
       setUser(result.data.user);
       setBusinessDate(result.data.businessDate);
+      setBusinessDateMax(result.data.businessDateMax ?? null);
     }
     setLoading(false);
   }, [fetchSessionData, router]);
@@ -132,10 +141,12 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const value: SessionContextValue = {
     user,
     businessDate,
+    businessDateMax,
     businessDateFormatted,
     loading,
     error,
     canAct: canManageForecasts(user?.role),
+    canManageOrders: checkCanManageOrders(user?.role),
     refreshSession,
     signOut,
   };

@@ -11,6 +11,7 @@ export interface SessionUser {
 export interface SessionResponse {
   user: SessionUser;
   businessDate: string;
+  businessDateMax?: string | null;
 }
 
 export interface BusinessDateInfo {
@@ -109,6 +110,19 @@ export interface DashboardSummary {
     expiring_soon_total: number;
     expired_on_shelf_total: number;
   };
+  last_closing: {
+    business_date: string;
+    sales_units: number;
+    fulfilled_units: number;
+    lost_units: number;
+    expired_units: number;
+    fill_rate: number;
+  } | null;
+  stale_forecast: boolean;
+  open_purchase_orders: {
+    count: number;
+    units_remaining: number;
+  };
 }
 
 export interface ForecastRun {
@@ -193,6 +207,7 @@ export interface RecommendationItem {
   decidedAt: string | null;
   editedBy: number | null;
   editedAt: string | null;
+  purchase_order_id: number | null;
   coverDemandP10: number | null;
   coverDemandP50: number | null;
   coverDemandP90: number | null;
@@ -209,4 +224,194 @@ export interface RecommendationDetail extends RecommendationItem {
 export interface BulkApproveResponse {
   approved: number[];
   skipped: Array<{ id: number; reason: string }>;
+}
+
+export type PurchaseOrderStatus =
+  | "draft"
+  | "ordered"
+  | "partially_received"
+  | "received"
+  | "cancelled";
+
+export interface ReadyGroupRecommendation {
+  id: number;
+  product_id: number;
+  product: { id: number; sku: string; name: string; category: string; family?: string };
+  quantity: number;
+  recommended_qty: number;
+  final_qty: number | null;
+  risk_flag: RiskFlag;
+  lead_time_days: number;
+  expected_delivery_date: string;
+}
+
+export interface ReadyPurchaseOrderGroup {
+  store_id: number;
+  store: { id: number; code: string; name: string; city: string };
+  expected_delivery_date: string;
+  lead_time_days: number;
+  item_count: number;
+  total_quantity: number;
+  recommendation_ids: number[];
+  recommendations: ReadyGroupRecommendation[];
+}
+
+export interface PurchaseOrdersReadyResponse {
+  run_id: number | null;
+  skipped_zero_qty_count: number;
+  groups: ReadyPurchaseOrderGroup[];
+}
+
+export interface PurchaseOrderListItem {
+  id: number;
+  po_number: string;
+  storeId: number;
+  status: PurchaseOrderStatus;
+  orderDate: string;
+  expectedDeliveryDate: string;
+  expected_delivery_date: string;
+  createdAt: string;
+  created_at: string;
+  created_by: string | null;
+  item_count: number;
+  lines_count: number;
+  total_quantity: number;
+  units_ordered: number;
+  received_quantity: number;
+  units_received: number;
+  remaining_quantity: number;
+  store: { id: number; code: string; name: string; city: string };
+  createdByUser: { id: number; name: string; email: string } | null;
+}
+
+export interface PurchaseOrderItemDetail {
+  id: number;
+  purchaseOrderId: number;
+  productId: number;
+  quantity: number;
+  ordered_quantity: number;
+  received_quantity: number;
+  remaining_quantity: number;
+  recommendation_id: number | null;
+  lead_time_days?: number;
+  shelf_life_days?: number;
+  default_expiry_date?: string;
+  product: {
+    id: number;
+    sku: string;
+    name: string;
+    category: string;
+    family?: string;
+    unit?: string;
+  };
+  recommendation: {
+    id: number;
+    recommendedQty: string | number;
+    finalQty: string | number | null;
+    status: RecommendationStatus;
+    riskFlag: RiskFlag;
+  } | null;
+}
+
+export interface PurchaseOrderReceipt {
+  id: number;
+  batch_code: string;
+  purchase_order_item_id: number;
+  product_id: number;
+  product: { id: number; sku: string; name: string; category: string; family?: string };
+  quantity_received: number;
+  received_at: string;
+  expiry_date: string;
+  received_by: string | null;
+}
+
+export interface PurchaseOrderDetail {
+  id: number;
+  po_number: string;
+  storeId: number;
+  status: PurchaseOrderStatus;
+  orderDate: string;
+  expectedDeliveryDate: string;
+  expected_delivery_date: string;
+  createdAt: string;
+  created_at: string;
+  created_by: string | null;
+  store: { id: number; code: string; name: string; city: string };
+  createdByUser: { id: number; name: string; email: string } | null;
+  items: PurchaseOrderItemDetail[];
+  receipts: PurchaseOrderReceipt[];
+}
+
+export interface GoodsReceiptBatchResponse {
+  id: number;
+  batchCode: string;
+  quantityReceived: string | number;
+  quantityOnHand: string | number;
+  receivedAt: string;
+  expiryDate: string;
+  purchaseOrderItemId: number | null;
+  expiry_source: "provided" | "default_shelf_life";
+  parameter_source: "store" | "default";
+}
+
+export interface CreateGoodsReceiptsResponse {
+  items: GoodsReceiptBatchResponse[];
+  count: number;
+}
+
+export interface CloseDayFamilySummary {
+  family: string;
+  sales_units: number;
+  fulfilled_units: number;
+  lost_units: number;
+  expired_units: number;
+  received_units: number;
+  closing_stock: number;
+  fill_rate: number;
+}
+
+export interface CloseDayResponse {
+  business_date: string;
+  previous_business_date: string;
+  pairs_processed: number;
+  auto_received_pos_count: number;
+  totals: {
+    sales_units: number;
+    fulfilled_units: number;
+    lost_units: number;
+    expired_units: number;
+    received_units: number;
+    closing_stock: number;
+    fill_rate: number;
+  };
+  by_family: CloseDayFamilySummary[];
+}
+
+export interface InventoryStockItem {
+  store_id: number;
+  product_id: number;
+  store: { id: number; code: string; name: string; city?: string };
+  product: { id: number; sku: string; name: string; category: string };
+  usable_quantity: number;
+  expiring_soon_quantity: number;
+  expired_on_shelf_quantity: number;
+  batch_count: number;
+  earliest_expiry_date: string | null;
+}
+
+export interface InventoryBatchItem {
+  id: number;
+  productId: number;
+  storeId: number;
+  batchCode: string;
+  quantityReceived: string | number;
+  quantityOnHand: string | number;
+  receivedAt: string;
+  expiryDate: string;
+  purchaseOrderItemId: number | null;
+  purchase_order_id: number | null;
+  po_number: string | null;
+  source: string;
+  store: { id: number; code: string; name: string; city?: string };
+  product: { id: number; sku: string; name: string; category: string };
 }

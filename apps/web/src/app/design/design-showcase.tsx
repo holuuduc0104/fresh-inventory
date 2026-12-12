@@ -855,6 +855,10 @@ function ShowcaseContent() {
             <div className="flex flex-wrap items-center gap-6 border-l border-line pl-6">
               <StatusText status="pending" />
               <StatusText status="approved" />
+              <StatusText status="ordered" />
+              <StatusText status="partially_received" />
+              <StatusText status="received" />
+              <StatusText status="cancelled" />
               <StatusText status="rejected" />
             </div>
           </div>

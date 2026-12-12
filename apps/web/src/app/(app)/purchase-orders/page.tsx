@@ -1,3 +1,5 @@
+import { PurchaseOrdersView } from "./purchase-orders-view";
+
 export default function PurchaseOrdersPage() {
-  return <h1 className="text-2xl font-semibold">Purchase Orders</h1>;
+  return <PurchaseOrdersView />;
 }

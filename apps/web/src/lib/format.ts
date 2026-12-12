@@ -65,6 +65,38 @@ export function canManageForecasts(role: UserRole | null | undefined): boolean {
   return role === "admin" || role === "inventory_manager";
 }
 
+export function canManageOrders(role: UserRole | null | undefined): boolean {
+  return role === "admin" || role === "purchasing_staff";
+}
+
+export function formatPoNumber(id: number): string {
+  return `PO-${String(id).padStart(6, "0")}`;
+}
+
+export function diffDaysIso(fromIso: string, toIso: string): number {
+  const fromDate = new Date(`${fromIso.slice(0, 10)}T00:00:00.000Z`);
+  const toDate = new Date(`${toIso.slice(0, 10)}T00:00:00.000Z`);
+  if (Number.isNaN(fromDate.getTime()) || Number.isNaN(toDate.getTime())) {
+    return 0;
+  }
+  return Math.round((toDate.getTime() - fromDate.getTime()) / 86_400_000);
+}
+
+export function formatDaysUntil(days: number): string {
+  if (days === 0) return "today";
+  if (days === 1) return "in 1 day";
+  if (days > 1) return `in ${days} days`;
+  if (days === -1) return "1 day overdue";
+  return `${Math.abs(days)} days overdue`;
+}
+
+export function formatPercent(ratio: number | null | undefined): string {
+  if (ratio === null || ratio === undefined || !Number.isFinite(ratio)) {
+    return "–";
+  }
+  return `${(ratio * 100).toFixed(1)}%`;
+}
+
 export function addDaysIso(isoDate: string, deltaDays: number): string {
   const dayPart = isoDate.slice(0, 10);
   const d = new Date(`${dayPart}T00:00:00.000Z`);
@@ -94,17 +126,18 @@ export function productLabel(product: {
   name: string;
   sku: string;
   category?: string;
+  family?: string;
 }): string {
   const name = product.name.trim();
   const sku = product.sku.trim();
   if (!name || !sku) return product.name;
+  const cat = product.category ?? product.family;
 
   const suffix = ` ${sku}`;
   if (name.endsWith(suffix)) {
     const prefix = name.slice(0, name.length - suffix.length).trim();
     const isCategoryMatch =
-      product.category !== undefined &&
-      prefix.toUpperCase() === product.category.trim().toUpperCase();
+      cat !== undefined && prefix.toUpperCase() === cat.trim().toUpperCase();
     const isUppercaseFamilyPrefix =
       prefix.length > 0 && prefix === prefix.toUpperCase();
 
@@ -120,6 +153,7 @@ export function isSkuInProductLabel(product: {
   name: string;
   sku: string;
   category?: string;
+  family?: string;
 }): boolean {
   const sku = product.sku.trim();
   if (!sku) return false;
@@ -129,18 +163,20 @@ export function isSkuInProductLabel(product: {
 export function productTableParts(product: {
   name: string;
   sku: string;
-  category: string;
+  category?: string;
+  family?: string;
 }): { title: string; subtitle: string } {
   const name = product.name.trim();
   const sku = product.sku.trim();
-  const subtitle = familyLabel(product.category);
+  const cat = product.category ?? product.family ?? "";
+  const subtitle = familyLabel(cat);
 
   if (name && sku) {
     const suffix = ` ${sku}`;
     if (name.endsWith(suffix)) {
       const prefix = name.slice(0, name.length - suffix.length).trim();
       const isCategoryMatch =
-        prefix.toUpperCase() === product.category.trim().toUpperCase();
+        cat !== "" && prefix.toUpperCase() === cat.trim().toUpperCase();
       const isUppercaseFamilyPrefix =
         prefix.length > 0 && prefix === prefix.toUpperCase();
       if (isCategoryMatch || isUppercaseFamilyPrefix) {

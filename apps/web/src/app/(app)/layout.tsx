@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { AppFrame } from "@/components/layout/app-frame";
 
 export default function AppLayout({
@@ -5,5 +6,9 @@ export default function AppLayout({
 }: {
   children: React.ReactNode;
 }) {
-  return <AppFrame>{children}</AppFrame>;
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-page" />}>
+      <AppFrame>{children}</AppFrame>
+    </Suspense>
+  );
 }
