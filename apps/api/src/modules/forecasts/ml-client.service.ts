@@ -137,7 +137,7 @@ export class MlClientService {
     return (
       process.env.ML_SERVICE_URL ??
       this.configService.get<string>('ML_SERVICE_URL') ??
-      'http://localhost:8000'
+      'http://127.0.0.1:8000'
     ).replace(/\/+$/, '');
   }
 

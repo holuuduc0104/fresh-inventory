@@ -1,3 +1,5 @@
+// Must stay the first import: it loads apps/api/.env before anything imports Prisma Client.
+import { API_ENV_FILE, ROOT_ENV_FILE } from './config/load-env.js';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
@@ -27,7 +29,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
-      envFilePath: ['.env', '../../.env'],
+      envFilePath: [API_ENV_FILE, ROOT_ENV_FILE],
     }),
     ScheduleModule.forRoot(),
     // Distributed tracing, auto-correlated logs, request/job metrics, error
