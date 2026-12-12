@@ -28,7 +28,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { ApiError, formatApiError, proxyFetch } from "@/lib/api";
-import { productLabel, storeLabel } from "@/lib/format";
+import { formatPoNumber, productLabel, storeLabel } from "@/lib/format";
 import type {
   EffectiveProductParameters,
   RecommendationItem,
@@ -289,23 +289,46 @@ export function RecommendationSheet({
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
             <div className="flex items-center gap-4">
               <FlagMark flag={recommendation.riskFlag} />
-              <StatusText
-                status={
-                  recommendation.status === "rejected"
-                    ? "rejected"
-                    : recommendation.status === "approved"
-                      ? "approved"
-                      : "pending"
-                }
-              />
+              <div className="flex items-center gap-2">
+                <StatusText
+                  status={
+                    recommendation.status === "rejected"
+                      ? "rejected"
+                      : recommendation.status === "approved"
+                        ? recommendation.purchase_order_id !== null
+                          ? "ordered"
+                          : "approved"
+                        : "pending"
+                  }
+                />
+                {recommendation.purchase_order_id !== null ? (
+                  <Link
+                    href={`/purchase-orders/${recommendation.purchase_order_id}`}
+                    className="text-[length:var(--text-compact)] font-medium text-kale underline underline-offset-2"
+                  >
+                    {formatPoNumber(recommendation.purchase_order_id)}
+                  </Link>
+                ) : null}
+              </div>
             </div>
-            <Link
-              href={`/forecasts?store_id=${recommendation.storeId}&product_id=${recommendation.productId}`}
-            >
-              <Button variant="secondary" size="sm">
-                View forecast
-              </Button>
-            </Link>
+            <div className="flex items-center gap-2">
+              {recommendation.purchase_order_id !== null ? (
+                <Link
+                  href={`/purchase-orders/${recommendation.purchase_order_id}`}
+                >
+                  <Button variant="secondary" size="sm">
+                    View order
+                  </Button>
+                </Link>
+              ) : null}
+              <Link
+                href={`/forecasts?store_id=${recommendation.storeId}&product_id=${recommendation.productId}`}
+              >
+                <Button variant="secondary" size="sm">
+                  View forecast
+                </Button>
+              </Link>
+            </div>
           </div>
 
           <StockGauge
