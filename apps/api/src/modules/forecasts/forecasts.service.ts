@@ -4,6 +4,8 @@ import {
   ConflictException,
   Inject,
   Injectable,
+  InternalServerErrorException,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import {
@@ -26,6 +28,7 @@ import {
   MlForecastItemInput,
   MlForecastRowOut,
   MlRecommendationRowOut,
+  MlServiceError,
 } from './ml-client.service.js';
 
 const RISK_FLAG_MAP: Record<string, RiskFlag> = {
@@ -67,6 +70,8 @@ function buildEnglishExplanation(
 
 @Injectable()
 export class ForecastsService {
+  private readonly logger = new Logger(ForecastsService.name);
+
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(BusinessDateService)
@@ -336,17 +341,72 @@ export class ForecastsService {
         skipped: mlResp.skipped,
       };
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      await this.failRun(run.id, err);
+    }
+  }
+
+  /**
+   * Marks the run failed with a short root cause, logs the full error, and throws the
+   * HTTP error for its category: ML unreachable (502), ML error (502) or internal (500).
+   */
+  private async failRun(runId: number, err: unknown): Promise<never> {
+    let stored: string;
+    if (err instanceof MlServiceError) {
+      stored = err.summary;
+    } else {
+      const e = err as { name?: string; message?: string; code?: string };
+      const code = e?.code ?? e?.name ?? 'Error';
+      // Prisma messages span many lines; keep one line for the log and error_message.
+      const oneLine = (e?.message ?? String(err)).replace(/\s+/g, ' ').trim();
+      stored = `INTERNAL ${code}: ${oneLine}`;
+    }
+    this.logger.error(
+      `Forecast run ${runId} failed: ${stored}`,
+      err instanceof MlServiceError ? undefined : (err as Error)?.stack,
+    );
+
+    try {
       await this.prisma.forecastRun.update({
-        where: { id: run.id },
+        where: { id: runId },
         data: {
           status: ForecastRunStatus.failed,
-          errorMessage: message.slice(0, 2000),
+          errorMessage: stored.slice(0, 2000),
           finishedAt: new Date(),
         },
       });
-      throw new BadGatewayException(`ML forecast execution failed: ${message}`);
+    } catch (updateErr) {
+      this.logger.error(
+        `Could not mark forecast run ${runId} as failed: ${(updateErr as Error)?.message}`,
+      );
     }
+
+    if (err instanceof MlServiceError && err.kind === 'unreachable') {
+      throw new BadGatewayException({
+        statusCode: 502,
+        error: 'Bad Gateway',
+        code: 'ML_UNREACHABLE',
+        message: 'The forecasting service could not be reached.',
+        cause: err.code,
+        run_id: runId,
+      });
+    }
+    if (err instanceof MlServiceError) {
+      throw new BadGatewayException({
+        statusCode: 502,
+        error: 'Bad Gateway',
+        code: 'ML_ERROR',
+        message: 'The forecasting service returned an error.',
+        cause: err.code,
+        run_id: runId,
+      });
+    }
+    throw new InternalServerErrorException({
+      statusCode: 500,
+      error: 'Internal Server Error',
+      code: 'FORECAST_SAVE_FAILED',
+      message: 'The forecast could not be saved.',
+      run_id: runId,
+    });
   }
 
   async listRuns(query: QueryForecastRunsDto) {

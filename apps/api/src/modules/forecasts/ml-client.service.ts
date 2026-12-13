@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
 export interface MlHealthResponse {
@@ -68,15 +68,89 @@ export interface MlForecastRunResponse {
   skipped: MlSkippedRowOut[];
 }
 
+/**
+ * `unreachable`: no usable HTTP response (refused, reset, socket closed, timeout).
+ * `bad_response`: ML answered, but with an HTTP error or a body that is not JSON.
+ */
+export type MlErrorKind = 'unreachable' | 'bad_response';
+
+export class MlServiceError extends Error {
+  override readonly name = 'MlServiceError';
+
+  constructor(
+    readonly kind: MlErrorKind,
+    /** Short root code, e.g. ECONNREFUSED, UND_ERR_SOCKET, ML_TIMEOUT, HTTP_500, INVALID_JSON. */
+    readonly code: string,
+    /** One line with code, cause, target and timing; safe to store and log. */
+    readonly summary: string,
+    readonly status?: number,
+  ) {
+    super(summary);
+  }
+}
+
+interface FetchErrorInfo {
+  code: string;
+  name: string;
+  message: string;
+  causeCode?: string;
+  causeMessage?: string;
+}
+
+/** Undici wraps network failures as TypeError('fetch failed') and keeps the real error in `cause`. */
+export function describeFetchError(err: unknown): FetchErrorInfo {
+  const e = err as { name?: string; message?: string; cause?: unknown };
+  const name = e?.name ?? 'Error';
+  const message = e?.message ?? String(err);
+  const cause = e?.cause as
+    | { code?: string; message?: string; errors?: Array<{ code?: string; message?: string }> }
+    | undefined;
+  // Connecting to a name with several addresses can fail with an AggregateError.
+  const inner = cause?.code ? cause : (cause?.errors?.[0] ?? cause);
+  const causeCode = inner?.code;
+  const causeMessage = inner?.message || cause?.message;
+  const code =
+    name === 'TimeoutError' ? 'ML_TIMEOUT' : (causeCode ?? (name === 'AbortError' ? 'ABORTED' : name));
+  return { code, name, message, causeCode, causeMessage };
+}
+
+/**
+ * Connection failures where ML did not process the request (refused, reset, socket closed
+ * before a response, connect timeout). Only these are retried. Not retried: ENOTFOUND (a
+ * configuration error), ML_TIMEOUT (ML may still be working), HTTP errors and bad bodies.
+ */
+const RETRYABLE_CODES = new Set([
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'UND_ERR_SOCKET',
+  'UND_ERR_CONNECT_TIMEOUT',
+]);
+const DEFAULT_RETRY_DELAYS_MS = [1000, 3000];
+
+/** Drops credentials and query from a URL before it is logged or stored. */
+function safeUrl(raw: string): string {
+  try {
+    const u = new URL(raw);
+    u.username = '';
+    u.password = '';
+    u.search = '';
+    return u.toString();
+  } catch {
+    return '<invalid ML_SERVICE_URL>';
+  }
+}
+
 @Injectable()
 export class MlClientService {
+  private readonly logger = new Logger(MlClientService.name);
+
   constructor(@Inject(ConfigService) private readonly configService: ConfigService) {}
 
   private getBaseUrl(): string {
     return (
       process.env.ML_SERVICE_URL ??
       this.configService.get<string>('ML_SERVICE_URL') ??
-      'http://localhost:8000'
+      'http://127.0.0.1:8000'
     ).replace(/\/+$/, '');
   }
 
@@ -86,33 +160,103 @@ export class MlClientService {
     return Number.isFinite(parsed) && parsed > 0 ? parsed : 120000;
   }
 
+  /** Waits between attempts; ML_RETRY_DELAYS_MS="1000,3000" by default, "" disables retries. */
+  private getRetryDelaysMs(): number[] {
+    const raw =
+      process.env.ML_RETRY_DELAYS_MS ?? this.configService.get<string>('ML_RETRY_DELAYS_MS');
+    if (raw === undefined) return DEFAULT_RETRY_DELAYS_MS;
+    return raw
+      .split(',')
+      .map((s) => Number.parseInt(s.trim(), 10))
+      .filter((n) => Number.isFinite(n) && n >= 0);
+  }
+
   async getHealth(): Promise<MlHealthResponse> {
-    const url = `${this.getBaseUrl()}/health`;
-    const timeoutMs = Math.min(this.getTimeoutMs(), 10000);
-    const res = await fetch(url, {
-      method: 'GET',
-      signal: AbortSignal.timeout(timeoutMs),
+    return this.requestJson<MlHealthResponse>('GET', '/health', undefined, {
+      timeoutMs: Math.min(this.getTimeoutMs(), 10000),
     });
-    if (!res.ok) {
-      const body = await res.text().catch(() => '');
-      throw new Error(`ML /health returned HTTP ${res.status}: ${body.slice(0, 300)}`);
-    }
-    return (await res.json()) as MlHealthResponse;
   }
 
   async runForecast(payload: MlForecastRunRequest): Promise<MlForecastRunResponse> {
-    const url = `${this.getBaseUrl()}/forecast/run`;
-    const timeoutMs = this.getTimeoutMs();
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(timeoutMs),
+    return this.requestJson<MlForecastRunResponse>('POST', '/forecast/run', payload, {
+      timeoutMs: this.getTimeoutMs(),
     });
-    if (!res.ok) {
-      const body = await res.text().catch(() => '');
-      throw new Error(`ML /forecast/run returned HTTP ${res.status}: ${body.slice(0, 500)}`);
+  }
+
+  private async requestJson<T>(
+    method: 'GET' | 'POST',
+    path: string,
+    payload: unknown,
+    opts: { timeoutMs: number },
+  ): Promise<T> {
+    const url = `${this.getBaseUrl()}${path}`;
+    const target = `${method} ${safeUrl(url)}`;
+    const body = payload === undefined ? undefined : JSON.stringify(payload);
+    const retryDelaysMs = this.getRetryDelaysMs();
+    const maxAttempts = retryDelaysMs.length + 1;
+
+    let res: Response | undefined;
+    let startedAt = Date.now();
+    for (let attempt = 1; res === undefined; attempt += 1) {
+      startedAt = Date.now();
+      try {
+        res = await fetch(url, {
+          method,
+          ...(body === undefined
+            ? {}
+            : { headers: { 'Content-Type': 'application/json' }, body }),
+          signal: AbortSignal.timeout(opts.timeoutMs),
+        });
+      } catch (err) {
+        const info = describeFetchError(err);
+        const elapsedMs = Date.now() - startedAt;
+        const details =
+          `${target} attempt=${attempt}/${maxAttempts} name=${info.name} message="${info.message}" ` +
+          `cause.code=${info.causeCode ?? '-'} cause.message="${info.causeMessage ?? '-'}" ` +
+          `elapsedMs=${elapsedMs} timeoutMs=${opts.timeoutMs} bodyBytes=${body?.length ?? 0}`;
+
+        if (RETRYABLE_CODES.has(info.code) && attempt < maxAttempts) {
+          const delayMs = retryDelaysMs[attempt - 1];
+          this.logger.warn(`ML request failed, retrying in ${delayMs} ms: ${details}`);
+          await new Promise((resolve) => setTimeout(resolve, delayMs));
+          continue;
+        }
+
+        const hint =
+          info.code === 'ENOTFOUND'
+            ? ' Hint: check ML_SERVICE_URL; the host "ml" only resolves inside Docker.'
+            : '';
+        this.logger.error(`ML request failed: ${details}.${hint}`);
+        const summary =
+          `${info.code}: ${info.causeMessage ?? info.message} ` +
+          `(${target}, attempt ${attempt}/${maxAttempts}, after ${elapsedMs} ms, timeout ${opts.timeoutMs} ms)`;
+        throw new MlServiceError('unreachable', info.code, summary);
+      }
     }
-    return (await res.json()) as MlForecastRunResponse;
+
+    let text: string;
+    try {
+      text = await res.text();
+    } catch (err) {
+      const info = describeFetchError(err);
+      const summary =
+        `${info.code}: ${info.causeMessage ?? info.message} while reading the response ` +
+        `(${target}, HTTP ${res.status}, after ${Date.now() - startedAt} ms)`;
+      this.logger.error(`ML response body failed: ${summary}`);
+      throw new MlServiceError('unreachable', info.code, summary);
+    }
+    const elapsedMs = Date.now() - startedAt;
+    if (!res.ok) {
+      const summary = `HTTP_${res.status}: ${text.slice(0, 300)} (${target}, after ${elapsedMs} ms)`;
+      this.logger.error(`ML returned an error: ${summary}`);
+      throw new MlServiceError('bad_response', `HTTP_${res.status}`, summary, res.status);
+    }
+    try {
+      return JSON.parse(text) as T;
+    } catch {
+      const summary = `INVALID_JSON: ${text.slice(0, 200)} (${target}, after ${elapsedMs} ms)`;
+      this.logger.error(`ML returned a body that is not JSON: ${summary}`);
+      throw new MlServiceError('bad_response', 'INVALID_JSON', summary, res.status);
+    }
   }
 }

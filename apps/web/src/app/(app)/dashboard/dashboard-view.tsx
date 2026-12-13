@@ -31,6 +31,7 @@ import {
 } from "@/components/ui/table";
 import { useToast } from "@/components/ui/toast";
 import { ApiError, formatApiError, proxyFetch } from "@/lib/api";
+import { forecastRunErrorNotice } from "@/lib/forecast-errors";
 import {
   addDaysIso,
   familyLabel,
@@ -135,11 +136,8 @@ export function DashboardView() {
           detail: "A forecast is already running. Wait for it to finish.",
         });
         void loadSummary();
-      } else if (err instanceof ApiError && err.status === 502) {
-        setRunError({
-          title: "Forecasting service unavailable",
-          detail: "The forecasting service did not respond. Try again in a minute.",
-        });
+      } else if (err instanceof ApiError && err.status >= 500) {
+        setRunError(forecastRunErrorNotice(err));
       } else {
         setRunError(formatApiError(err, "Could not run forecast"));
       }
