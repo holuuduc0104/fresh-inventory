@@ -8,10 +8,12 @@ import {
   ParseIntPipe,
   Patch,
   Post,
+  Query,
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiOperation,
+  ApiQuery,
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
@@ -28,11 +30,14 @@ export class StoresController {
   constructor(@Inject(StoresService) private readonly storesService: StoresService) {}
 
   @Get()
-  @ApiOperation({ summary: 'List active stores' })
-  @ApiResponse({ status: 200, description: 'List of active stores' })
+  @ApiOperation({ summary: 'List stores (active by default, or include inactive)' })
+  @ApiQuery({ name: 'include_inactive', required: false, type: Boolean })
+  @ApiResponse({ status: 200, description: 'List of stores' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
-  findAll() {
-    return this.storesService.findAll();
+  findAll(@Query('include_inactive') includeInactive?: string) {
+    return this.storesService.findAll({
+      includeInactive: includeInactive === 'true',
+    });
   }
 
   @Get(':id')
