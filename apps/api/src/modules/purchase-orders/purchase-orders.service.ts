@@ -330,6 +330,7 @@ export class PurchaseOrdersService {
       return {
         ...created,
         po_number: formatPoNumber(created.id),
+        order_date: toIsoDate(created.orderDate),
         items: created.items.map((item) => serializePoItem(item)),
       };
     });
@@ -396,6 +397,7 @@ export class PurchaseOrdersService {
         received_quantity: toNum3(receivedQty),
         units_received: toNum3(receivedQty),
         remaining_quantity: toNum3(remainingQty),
+        order_date: toIsoDate(po.orderDate),
         expected_delivery_date: toIsoDate(po.expectedDeliveryDate),
         created_at: po.createdAt,
         created_by: po.createdByUser?.name ?? null,
@@ -481,6 +483,7 @@ export class PurchaseOrdersService {
     return {
       ...po,
       po_number: formatPoNumber(po.id),
+      order_date: toIsoDate(po.orderDate),
       expected_delivery_date: toIsoDate(po.expectedDeliveryDate),
       created_at: po.createdAt,
       created_by: po.createdByUser?.name ?? null,
@@ -546,6 +549,7 @@ export class PurchaseOrdersService {
       return {
         ...updated,
         po_number: formatPoNumber(updated.id),
+        order_date: toIsoDate(updated.orderDate),
         items: updated.items.map((item) => serializePoItem(item)),
       };
     });

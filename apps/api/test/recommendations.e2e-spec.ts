@@ -347,6 +347,10 @@ describe('Recommendations Workflow & Scheduled Cron (e2e with ML stub)', () => {
 
     const forecastScheduler = app.get(ForecastScheduler);
     const res = await forecastScheduler.handleScheduledForecast();
+    expect(res).toBeDefined();
+    if (!res) {
+      throw new Error('Expected scheduled forecast result');
+    }
     expect(res.run.status).toBe('succeeded');
     expect(res.run.triggerType).toBe('scheduled');
     expect(res.run.triggeredBy).toBeNull();

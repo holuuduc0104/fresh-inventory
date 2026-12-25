@@ -16,7 +16,8 @@ import {
   type ForecastChartPoint,
 } from "@/components/shared/forecast-chart";
 import { Button } from "@/components/ui/button";
-import { Field, FieldLabel, Input } from "@/components/ui/input";
+import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
+import { Field, FieldLabel } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -99,7 +100,6 @@ export function ForecastsView() {
   const [storePairs, setStorePairs] = React.useState<RecommendationItem[]>([]);
   const [pairsLoading, setPairsLoading] = React.useState(false);
 
-  const [productQuery, setProductQuery] = React.useState("");
   const [selectedProductId, setSelectedProductId] = React.useState<
     number | null
   >(null);
@@ -184,32 +184,15 @@ export function ForecastsView() {
     };
   }, [selectedStoreId, summary?.latest_run]);
 
-  const filteredPairs = React.useMemo(() => {
-    const q = productQuery.trim().toLowerCase();
-    if (!q) return storePairs;
-    return storePairs.filter(
-      (item) =>
-        productLabel(item.product).toLowerCase().includes(q) ||
-        item.product.name.toLowerCase().includes(q) ||
-        item.product.sku.toLowerCase().includes(q)
-    );
-  }, [storePairs, productQuery]);
-
-  function handleProductQueryChange(nextQuery: string) {
-    setProductQuery(nextQuery);
-    const q = nextQuery.trim().toLowerCase();
-    const matches = q
-      ? storePairs.filter(
-          (item) =>
-            productLabel(item.product).toLowerCase().includes(q) ||
-            item.product.name.toLowerCase().includes(q) ||
-            item.product.sku.toLowerCase().includes(q)
-        )
-      : storePairs;
-    if (matches.length > 0 && !matches.some((p) => p.productId === selectedProductId)) {
-      setSelectedProductId(matches[0].productId);
-    }
-  }
+  const productOptions = React.useMemo<ComboboxOption[]>(
+    () =>
+      storePairs.map((item) => ({
+        value: String(item.productId),
+        label: productLabel(item.product),
+        searchText: `${item.product.name} ${item.product.sku}`,
+      })),
+    [storePairs]
+  );
 
   React.useEffect(() => {
     if (!selectedStoreId || !selectedProductId || !summary?.business_date) {
@@ -268,14 +251,6 @@ export function ForecastsView() {
     }
     return map;
   }, [stores]);
-
-  const productLabelMap = React.useMemo(() => {
-    const map = new Map<string, string>();
-    for (const p of storePairs) {
-      map.set(String(p.productId), productLabel(p.product));
-    }
-    return map;
-  }, [storePairs]);
 
   const activePair = React.useMemo(
     () => storePairs.find((p) => p.productId === selectedProductId) ?? null,
@@ -356,7 +331,7 @@ export function ForecastsView() {
         />
       ) : (
         <>
-          <div className="grid gap-4 border border-line bg-paper p-5 md:grid-cols-3">
+          <div className="grid gap-4 border border-line bg-paper p-5 sm:grid-cols-[minmax(0,280px)_minmax(0,1fr)]">
             <Field>
               <FieldLabel>Store</FieldLabel>
               <Select
@@ -384,45 +359,23 @@ export function ForecastsView() {
             </Field>
 
             <Field>
-              <FieldLabel htmlFor="forecast-product-search">
-                Search item
-              </FieldLabel>
-              <Input
-                id="forecast-product-search"
-                placeholder="Filter by SKU or item name"
-                value={productQuery}
-                onChange={(e) => handleProductQueryChange(e.target.value)}
-              />
-            </Field>
-
-            <Field>
-              <FieldLabel>Item</FieldLabel>
-              <Select
+              <FieldLabel htmlFor="forecast-item-combobox">Item</FieldLabel>
+              <Combobox
+                id="forecast-item-combobox"
+                ariaLabel="Item"
+                options={productOptions}
                 value={selectedProductId ? String(selectedProductId) : ""}
                 onValueChange={(val) => {
                   if (val) setSelectedProductId(Number(val));
                 }}
-                disabled={pairsLoading || filteredPairs.length === 0}
-              >
-                <SelectTrigger>
-                  <SelectValue>
-                    {(val: string) =>
-                      productLabelMap.get(val) ??
-                      (pairsLoading ? "Loading items..." : "No matching item")
-                    }
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {filteredPairs.map((item) => (
-                    <SelectItem
-                      key={item.productId}
-                      value={String(item.productId)}
-                    >
-                      {productLabel(item.product)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                placeholder={
+                  pairsLoading
+                    ? "Loading items..."
+                    : "Type SKU or item name to select"
+                }
+                emptyText="No matching item"
+                disabled={pairsLoading || productOptions.length === 0}
+              />
             </Field>
           </div>
 
@@ -620,18 +573,7 @@ export function ForecastsView() {
           ) : (
             <EmptyState
               title="No matching items"
-              guidance="Clear the search box or pick another store to view its demand forecast."
-              action={
-                productQuery ? (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => setProductQuery("")}
-                  >
-                    Clear search
-                  </Button>
-                ) : undefined
-              }
+              guidance="Pick another item or store to view its demand forecast."
             />
           )}
         </>

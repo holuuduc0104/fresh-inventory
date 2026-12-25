@@ -268,6 +268,7 @@ export interface PurchaseOrderListItem {
   storeId: number;
   status: PurchaseOrderStatus;
   orderDate: string;
+  order_date?: string;
   expectedDeliveryDate: string;
   expected_delivery_date: string;
   createdAt: string;
@@ -331,6 +332,7 @@ export interface PurchaseOrderDetail {
   storeId: number;
   status: PurchaseOrderStatus;
   orderDate: string;
+  order_date?: string;
   expectedDeliveryDate: string;
   expected_delivery_date: string;
   createdAt: string;

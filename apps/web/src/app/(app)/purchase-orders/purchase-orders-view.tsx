@@ -827,7 +827,7 @@ export function PurchaseOrdersView() {
                         </div>
                       </TableCell>
                       <TableCell className="whitespace-nowrap text-muted">
-                        {formatBusinessDate(po.created_at ?? po.createdAt)}
+                        {formatBusinessDate(po.order_date ?? po.orderDate)}
                       </TableCell>
                     </TableRow>
                   );
