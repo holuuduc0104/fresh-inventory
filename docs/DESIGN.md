@@ -40,11 +40,11 @@ Defined as CSS custom properties in [`apps/web/src/app/globals.css`](file:///d:/
 
 ## Component Inventory
 
-- **UI primitives (`apps/web/src/components/ui/`)**: `Button` (`primary`, `secondary`, `quiet`, `reject` outline for reversible Reject actions, and `destructive` reserved strictly for irreversible actions such as deletion — currently unused), `Input` (`Field`, `FieldLabel`, `FieldHint`, `FieldError`), `Select`, `Checkbox`, `Table` (`TableHeader`, `TableBody`, `TableRow`, `TableHead`, `TableCell`), `Dialog`, `Sheet`, `ToastProvider` (`useToast`, positioned 24px from bottom-right viewport edges), `Tooltip`, `Skeleton`, `Tabs`.
+- **UI primitives (`apps/web/src/components/ui/`)**: `Button` (`primary`, `secondary`, `quiet`, `reject` outline for reversible Reject actions, and `destructive` reserved strictly for irreversible actions such as deletion — currently unused), `Input` (`Field`, `FieldLabel`, `FieldHint`, `FieldError`), `Select`, `Combobox`, `Checkbox`, `Table` (`TableHeader`, `TableBody`, `TableRow`, `TableHead`, `TableCell`), `Dialog`, `Sheet`, `ToastProvider` (`useToast`, positioned 24px from bottom-right viewport edges), `Tooltip`, `Skeleton`, `Tabs`.
 - **Shared domain components (`apps/web/src/components/shared/`)**:
   - `PageHeader`: Title, single-line description (`text-wrap: pretty` to prevent orphan trailing words), action slot, hairline bottom divider.
   - `FlagMark`: Geometric shape + text (`Stockout` triangle, `Expiry` diamond, `Overstock` square, `Normal` hollow circle); supports `neutralText` to color only the shape while keeping label text in `--ink`.
-  - `StatusText`: Plain typography (`Pending`, `Approved`, `Ordered`, `Partly received`, `Received`, `Cancelled`, `Rejected`) without pill badges.
+  - `StatusText`: Plain typography (`Pending`, `Approved`, `Ordered`, `Partly received`, `Received`, `Cancelled`, `Rejected`, `Active`, `Inactive`, `Locked`) without pill badges.
   - `EmptyState`: Guidance on what to do next and a single action button.
   - `ErrorNotice`: Explains what happened and how to resolve it (`role="alert"`).
   - `NumberCell`: Right-aligned tabular numbers with at most 1 decimal place by default, or fixed decimal precision via `fixedDecimals` (`1` for stock/demand, `0` for integer order quantities).
