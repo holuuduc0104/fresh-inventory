@@ -7,7 +7,10 @@ type StatusValue =
   | "rejected"
   | "partially_received"
   | "received"
-  | "cancelled";
+  | "cancelled"
+  | "active"
+  | "inactive"
+  | "locked";
 
 type RecommendationStatus = StatusValue;
 
@@ -38,6 +41,18 @@ const STATUS_META: Record<StatusValue, { label: string; className: string }> = {
   },
   rejected: {
     label: "Rejected",
+    className: "text-stockout font-medium",
+  },
+  active: {
+    label: "Active",
+    className: "text-kale font-medium",
+  },
+  inactive: {
+    label: "Inactive",
+    className: "text-muted font-normal",
+  },
+  locked: {
+    label: "Locked",
     className: "text-stockout font-medium",
   },
 };

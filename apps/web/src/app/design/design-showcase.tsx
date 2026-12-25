@@ -891,6 +891,9 @@ function ShowcaseContent() {
               <StatusText status="received" />
               <StatusText status="cancelled" />
               <StatusText status="rejected" />
+              <StatusText status="active" />
+              <StatusText status="inactive" />
+              <StatusText status="locked" />
             </div>
           </div>
         </section>

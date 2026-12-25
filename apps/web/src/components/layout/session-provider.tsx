@@ -18,6 +18,7 @@ interface SessionContextValue {
   error: string | null;
   canAct: boolean;
   canManageOrders: boolean;
+  isAdmin: boolean;
   refreshSession: () => Promise<void>;
   signOut: () => Promise<void>;
 }
@@ -147,6 +148,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     error,
     canAct: canManageForecasts(user?.role),
     canManageOrders: checkCanManageOrders(user?.role),
+    isAdmin: user?.role === "admin",
     refreshSession,
     signOut,
   };

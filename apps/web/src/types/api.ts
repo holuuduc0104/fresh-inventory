@@ -417,3 +417,31 @@ export interface InventoryBatchItem {
   store: { id: number; code: string; name: string; city?: string };
   product: { id: number; sku: string; name: string; category: string };
 }
+
+export interface AdminProductParameter {
+  id: number;
+  productId: number;
+  storeId: number | null;
+  leadTimeDays: number;
+  shelfLifeDays: number;
+  shortageCost: string | number;
+  wasteCost: string | number;
+  orderMultiple: number;
+  store?: { id: number; code: string; name: string; city: string } | null;
+}
+
+export interface AdminProductItem extends Product {
+  default_parameters: AdminProductParameter | null;
+  store_overrides: AdminProductParameter[];
+}
+
+export interface AdminUserItem {
+  id: number;
+  name: string;
+  email: string;
+  role: UserRole;
+  storeId: number | null;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}

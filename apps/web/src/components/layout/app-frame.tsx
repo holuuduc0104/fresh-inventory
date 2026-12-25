@@ -1,7 +1,11 @@
 "use client";
 
 import * as React from "react";
-import { AppShell, type AppNavItem } from "@/components/layout/app-shell";
+import {
+  AppShell,
+  type AppNavGroup,
+  type AppNavItem,
+} from "@/components/layout/app-shell";
 import {
   SessionProvider,
   useSession,
@@ -20,9 +24,26 @@ const CORE_NAV_ITEMS: AppNavItem[] = [
   { href: "/inventory", label: "Inventory" },
 ];
 
+const ADMIN_NAV_ITEMS: AppNavItem[] = [
+  { href: "/admin/products", label: "Products" },
+  { href: "/admin/stores", label: "Stores" },
+  { href: "/admin/users", label: "Users" },
+];
+
 function AuthenticatedShell({ children }: { children: React.ReactNode }) {
-  const { user, businessDateFormatted, error, refreshSession, signOut } =
+  const { user, businessDateFormatted, error, canAct, isAdmin, refreshSession, signOut } =
     useSession();
+
+  const navGroups: AppNavGroup[] = React.useMemo(() => {
+    const primaryItems: AppNavItem[] = canAct
+      ? [...CORE_NAV_ITEMS, { href: "/reports", label: "Reports" }]
+      : CORE_NAV_ITEMS;
+    const groups: AppNavGroup[] = [{ items: primaryItems }];
+    if (isAdmin) {
+      groups.push({ label: "Admin", items: ADMIN_NAV_ITEMS });
+    }
+    return groups;
+  }, [canAct, isAdmin]);
 
   const roleLabel = user ? formatRoleLabel(user.role) : "";
   const showSeparateRole =
@@ -31,7 +52,7 @@ function AuthenticatedShell({ children }: { children: React.ReactNode }) {
 
   return (
     <AppShell
-      navItems={CORE_NAV_ITEMS}
+      navGroups={navGroups}
       businessDate={businessDateFormatted}
       topBarRight={
         user ? (
