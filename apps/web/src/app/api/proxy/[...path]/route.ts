@@ -52,7 +52,7 @@ async function handleProxy(
     );
   }
 
-  const rawBody = await upstream.text();
+  const rawBody = await upstream.arrayBuffer();
   const upstreamType = upstream.headers.get("content-type") ?? "application/json";
   const contentDisposition = upstream.headers.get("content-disposition");
 
