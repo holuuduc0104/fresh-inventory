@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Inject,
@@ -11,9 +12,11 @@ import {
   Post,
   Query,
   Req,
+  Res,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { UserRole } from '@prisma/client';
+import type { Response } from 'express';
 import { Roles } from '../../common/decorators/roles.decorator.js';
 import { BulkApproveRecommendationsDto } from './dto/bulk-approve-recommendations.dto.js';
 import { EditRecommendationDto } from './dto/edit-recommendation.dto.js';
@@ -33,6 +36,15 @@ export class RecommendationsController {
   @Get()
   findAll(@Query() query: QueryRecommendationsDto) {
     return this.recommendationsService.findAll(query);
+  }
+
+  @Get('export')
+  @Header('Content-Type', 'text/csv; charset=utf-8')
+  @Roles(UserRole.admin, UserRole.inventory_manager)
+  async exportCsv(@Query() query: QueryRecommendationsDto, @Res() res: Response) {
+    const { filename, csv } = await this.recommendationsService.exportCsv(query);
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.send(csv);
   }
 
   @Get(':id')

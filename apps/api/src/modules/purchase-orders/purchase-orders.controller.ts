@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   Inject,
   Param,
   ParseIntPipe,
@@ -9,9 +10,11 @@ import {
   Post,
   Query,
   Req,
+  Res,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { UserRole } from '@prisma/client';
+import type { Response } from 'express';
 import { Roles } from '../../common/decorators/roles.decorator.js';
 import { CreatePurchaseOrderDto } from './dto/create-purchase-order.dto.js';
 import { QueryPurchaseOrdersDto } from './dto/query-purchase-orders.dto.js';
@@ -56,6 +59,22 @@ export class PurchaseOrdersController {
   @ApiOperation({ summary: 'List purchase orders (paginated, filterable)' })
   findAll(@Query() query: QueryPurchaseOrdersDto) {
     return this.purchaseOrdersService.findAll(query);
+  }
+
+  @Get('export')
+  @Header('Content-Type', 'text/csv; charset=utf-8')
+  @ApiOperation({
+    summary:
+      'Export purchase orders as UTF-8 BOM CSV (Purchasing Staff exports own orders only)',
+  })
+  async exportCsv(
+    @Query() query: QueryPurchaseOrdersDto,
+    @Req() req: { user: { id: number; role: UserRole } },
+    @Res() res: Response,
+  ) {
+    const { filename, csv } = await this.purchaseOrdersService.exportCsv(query, req.user);
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.send(csv);
   }
 
   @Get(':id')

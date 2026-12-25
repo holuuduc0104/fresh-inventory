@@ -52,6 +52,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { formatApiError, proxyFetch } from "@/lib/api";
+import { downloadProxyCsv } from "@/lib/download";
 import {
   diffDaysIso,
   formatBusinessDate,
@@ -385,6 +386,34 @@ export function PurchaseOrdersView() {
           ) : (
             "Create purchase orders from approved suggestions and track deliveries."
           )
+        }
+        actions={
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              const params = new URLSearchParams();
+              if (storeFilter !== "all") params.set("store_id", storeFilter);
+              if (statusFilter !== "all") params.set("status", statusFilter);
+              if (fromFilter) params.set("from", fromFilter);
+              if (toFilter) params.set("to", toFilter);
+              const qs = params.toString();
+              const datePart = (businessDate ?? "2017-07-18").slice(0, 10);
+              void downloadProxyCsv(
+                `/purchase-orders/export${qs ? `?${qs}` : ""}`,
+                `fresh-inventory_purchase-orders_${datePart}.csv`
+              ).catch((err) => {
+                const formatted = formatApiError(err, "Could not export CSV");
+                addToast({
+                  title: formatted.title,
+                  description: formatted.detail,
+                  type: "error",
+                });
+              });
+            }}
+          >
+            Export CSV
+          </Button>
         }
       />
 

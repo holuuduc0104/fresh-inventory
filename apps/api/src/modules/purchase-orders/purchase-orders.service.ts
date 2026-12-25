@@ -10,7 +10,9 @@ import {
   Prisma,
   PurchaseOrderStatus,
   RecommendationStatus,
+  UserRole,
 } from '@prisma/client';
+import { csvFilename, toCsv } from '../../common/utils/csv.js';
 import {
   addDaysUtc,
   computeExpectedDeliveryDate,
@@ -405,6 +407,83 @@ export class PurchaseOrdersService {
     });
 
     return { items, total, page, limit };
+  }
+
+  async exportCsv(
+    query: QueryPurchaseOrdersDto,
+    actor: { id: number; role: UserRole },
+  ) {
+    if (query.from && query.to && query.from > query.to) {
+      throw new BadRequestException('from date must be on or before to date');
+    }
+
+    const orderDateFilter: Prisma.DateTimeFilter = {};
+    if (query.from) {
+      orderDateFilter.gte = new Date(`${query.from.slice(0, 10)}T00:00:00.000Z`);
+    }
+    if (query.to) {
+      orderDateFilter.lte = new Date(`${query.to.slice(0, 10)}T00:00:00.000Z`);
+    }
+
+    const where: Prisma.PurchaseOrderWhereInput = {
+      ...(query.store_id !== undefined ? { storeId: query.store_id } : {}),
+      ...(query.status !== undefined ? { status: query.status } : {}),
+      ...(query.from || query.to ? { orderDate: orderDateFilter } : {}),
+      ...(actor.role === UserRole.purchasing_staff ? { createdBy: actor.id } : {}),
+    };
+
+    const [businessDate, rawItems] = await Promise.all([
+      this.businessDateService.getBusinessDate(),
+      this.prisma.purchaseOrder.findMany({
+        where,
+        take: 5000,
+        orderBy: { id: 'desc' },
+        include: {
+          store: { select: { name: true } },
+          createdByUser: { select: { name: true } },
+          items: { select: { quantity: true, receivedQuantity: true } },
+        },
+      }),
+    ]);
+
+    const headers = [
+      'Order',
+      'Store',
+      'Status',
+      'Order date',
+      'Expected delivery date',
+      'Items',
+      'Units ordered',
+      'Units received',
+      'Units remaining',
+      'Created by',
+    ];
+    const rows = rawItems.map((po) => {
+      let totalQty = ZERO;
+      let receivedQty = ZERO;
+      for (const it of po.items) {
+        totalQty = totalQty.add(toDecimal(it.quantity));
+        receivedQty = receivedQty.add(toDecimal(it.receivedQuantity));
+      }
+      const remainingQty = Prisma.Decimal.max(ZERO, totalQty.sub(receivedQty));
+      return [
+        formatPoNumber(po.id),
+        po.store.name,
+        po.status,
+        toIsoDate(po.orderDate),
+        toIsoDate(po.expectedDeliveryDate),
+        po.items.length,
+        toNum3(totalQty),
+        toNum3(receivedQty),
+        toNum3(remainingQty),
+        po.createdByUser?.name ?? '',
+      ];
+    });
+
+    return {
+      filename: csvFilename('purchase-orders', toIsoDate(businessDate)),
+      csv: toCsv(headers, rows),
+    };
   }
 
   async findOne(id: number) {

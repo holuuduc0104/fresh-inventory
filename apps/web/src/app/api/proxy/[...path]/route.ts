@@ -54,12 +54,18 @@ async function handleProxy(
 
   const rawBody = await upstream.text();
   const upstreamType = upstream.headers.get("content-type") ?? "application/json";
+  const contentDisposition = upstream.headers.get("content-disposition");
+
+  const responseHeaders: Record<string, string> = {
+    "Content-Type": upstreamType,
+  };
+  if (contentDisposition) {
+    responseHeaders["Content-Disposition"] = contentDisposition;
+  }
 
   const response = new NextResponse(rawBody, {
     status: upstream.status,
-    headers: {
-      "Content-Type": upstreamType,
-    },
+    headers: responseHeaders,
   });
 
   if (upstream.status === 401) {

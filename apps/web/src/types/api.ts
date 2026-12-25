@@ -445,3 +445,97 @@ export interface AdminUserItem {
   createdAt: string;
   updatedAt: string;
 }
+
+export interface DailyPerformanceDay {
+  business_date: string;
+  sales_units: number;
+  fulfilled_units: number;
+  lost_units: number;
+  expired_units: number;
+  received_units: number;
+  fill_rate: number;
+  waste_rate: number;
+  shortage_cost: number;
+  waste_cost: number;
+  daily_cost: number;
+  cumulative_cost: number;
+}
+
+export interface DailyPerformanceReport {
+  business_date: string;
+  totals: {
+    days_count: number;
+    sales_units: number;
+    fulfilled_units: number;
+    lost_units: number;
+    expired_units: number;
+    received_units: number;
+    fill_rate: number;
+    waste_rate: number;
+    shortage_cost: number;
+    waste_cost: number;
+    total_cost: number;
+  };
+  days: DailyPerformanceDay[];
+}
+
+export interface ForecastAccuracyBucket {
+  rows: number;
+  total_actual: number;
+  total_abs_error: number;
+  wape: number | null;
+  coverage: number | null;
+}
+
+export interface ForecastAccuracyFamilyBucket extends ForecastAccuracyBucket {
+  family: string;
+}
+
+export interface ForecastAccuracyHorizonBucket extends ForecastAccuracyBucket {
+  horizon_days: number;
+}
+
+export interface ForecastAccuracyReport {
+  business_date: string;
+  closed_days_count: number;
+  evaluated_rows: number;
+  rule_note: string;
+  overall: ForecastAccuracyBucket;
+  by_family: ForecastAccuracyFamilyBucket[];
+  by_horizon: ForecastAccuracyHorizonBucket[];
+}
+
+export interface RecommendationDecisionsUserRow {
+  user_id: number;
+  name: string;
+  role: UserRole;
+  approved: number;
+  rejected: number;
+  edited: number;
+  avg_qty_delta: number | null;
+}
+
+export interface RecommendationDecisionsFamilyRow {
+  family: string;
+  total: number;
+  approved: number;
+  edited: number;
+  rejected: number;
+  pending: number;
+  superseded: number;
+  acceptance_rate: number | null;
+  avg_qty_delta: number | null;
+}
+
+export interface RecommendationDecisionsReport {
+  business_date: string;
+  total_recommendations: number;
+  decided_count: number;
+  acceptance_rate: number | null;
+  edited_count: number;
+  avg_qty_delta: number | null;
+  avg_abs_qty_delta: number | null;
+  by_status: Record<RecommendationStatus, number>;
+  by_user: RecommendationDecisionsUserRow[];
+  by_family: RecommendationDecisionsFamilyRow[];
+}
