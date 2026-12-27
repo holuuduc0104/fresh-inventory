@@ -225,7 +225,7 @@ export function PurchaseOrderDetailView({ orderId }: { orderId: string }) {
             <div className="flex items-center justify-between gap-4 px-4 py-3">
               <span className="text-muted">Created on</span>
               <span className="text-ink">
-                {formatBusinessDate(order.created_at ?? order.createdAt)}
+                {formatBusinessDate(order.order_date ?? order.orderDate)}
               </span>
             </div>
           </section>

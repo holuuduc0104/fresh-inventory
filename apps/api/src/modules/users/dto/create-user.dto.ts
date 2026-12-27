@@ -28,9 +28,9 @@ export class CreateUserDto {
   @IsEnum(UserRole)
   role!: UserRole;
 
-  @ApiProperty({ example: 'StrongPass123', minLength: 8 })
+  @ApiProperty({ example: 'StrongPass123', minLength: 10 })
   @IsString()
-  @MinLength(8)
+  @MinLength(10)
   @MaxLength(128)
   password!: string;
 

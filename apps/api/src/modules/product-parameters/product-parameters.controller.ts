@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Inject,
   Param,
@@ -76,5 +77,17 @@ export class ProductParametersController {
   @ApiResponse({ status: 404, description: 'ProductParameter not found' })
   update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateProductParameterDto) {
     return this.productParametersService.update(id, dto);
+  }
+
+  @Roles(UserRole.admin)
+  @Delete(':id')
+  @ApiOperation({ summary: 'Delete a store-specific parameter override (admin only)' })
+  @ApiResponse({ status: 200, description: 'Store override deleted' })
+  @ApiResponse({ status: 400, description: 'Cannot delete default parameters' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  @ApiResponse({ status: 403, description: 'Forbidden' })
+  @ApiResponse({ status: 404, description: 'ProductParameter not found' })
+  remove(@Param('id', ParseIntPipe) id: number) {
+    return this.productParametersService.removeOverride(id);
   }
 }

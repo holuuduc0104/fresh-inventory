@@ -33,6 +33,7 @@ import {
   SelectItem,
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Combobox } from "@/components/ui/combobox";
 import {
   Table,
   TableHeader,
@@ -440,6 +441,7 @@ function ShowcaseContent() {
   const [selectedId, setSelectedId] = React.useState<string>("rec-01");
   const [sheetOpen, setSheetOpen] = React.useState<boolean>(false);
   const [storeFilter, setStoreFilter] = React.useState<string>("store-01");
+  const [comboItem, setComboItem] = React.useState<string>("123347");
   const [onlyPending, setOnlyPending] = React.useState<boolean>(true);
   const [orderQty, setOrderQty] = React.useState<string>("24");
   const [qtyError, setQtyError] = React.useState<string>("");
@@ -767,6 +769,35 @@ function ShowcaseContent() {
                 </Select>
                 <FieldHint>Floating menu uses 8px radius.</FieldHint>
               </Field>
+
+              <Field>
+                <FieldLabel htmlFor="design-item-combobox">
+                  Item combobox
+                </FieldLabel>
+                <Combobox
+                  id="design-item-combobox"
+                  value={comboItem}
+                  onValueChange={setComboItem}
+                  options={[
+                    {
+                      value: "123347",
+                      label: "Dairy item 123347",
+                      searchText: "DAIRY 123347",
+                    },
+                    {
+                      value: "103665",
+                      label: "Bread and bakery item 103665",
+                      searchText: "BREAD/BAKERY 103665",
+                    },
+                    {
+                      value: "208384",
+                      label: "Eggs item 208384",
+                      searchText: "EGGS 208384",
+                    },
+                  ]}
+                />
+                <FieldHint>Type SKU or name to filter and select.</FieldHint>
+              </Field>
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-4 border-t border-line pt-5">
@@ -860,6 +891,9 @@ function ShowcaseContent() {
               <StatusText status="received" />
               <StatusText status="cancelled" />
               <StatusText status="rejected" />
+              <StatusText status="active" />
+              <StatusText status="inactive" />
+              <StatusText status="locked" />
             </div>
           </div>
         </section>

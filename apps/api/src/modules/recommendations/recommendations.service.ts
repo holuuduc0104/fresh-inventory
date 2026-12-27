@@ -5,7 +5,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ForecastRunStatus, Prisma, RecommendationStatus } from '@prisma/client';
+import { csvFilename, toCsv } from '../../common/utils/csv.js';
+import { toIsoDate } from '../../common/utils/delivery-date.js';
+import { formatPoNumber } from '../../common/utils/po-number.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
+import { BusinessDateService } from '../system/business-date.service.js';
 import { EditRecommendationDto } from './dto/edit-recommendation.dto.js';
 import {
   QueryRecommendationsDto,
@@ -37,7 +41,11 @@ function buildOrderBy(
 
 @Injectable()
 export class RecommendationsService {
-  constructor(@Inject(PrismaService) private readonly prisma: PrismaService) {}
+  constructor(
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(BusinessDateService)
+    private readonly businessDateService: BusinessDateService,
+  ) {}
 
   async findAll(query: QueryRecommendationsDto) {
     let runId = query.run_id;
@@ -358,5 +366,52 @@ export class RecommendationsService {
         status: RecommendationStatus.pending,
       },
     });
+  }
+
+  async exportCsv(query: QueryRecommendationsDto) {
+    const businessDate = await this.businessDateService.getBusinessDate();
+    const businessDateIso = toIsoDate(businessDate);
+    const exportQuery: QueryRecommendationsDto = Object.assign(
+      new QueryRecommendationsDto(),
+      query,
+      { page: 1, limit: 5000 },
+    );
+    const result = await this.findAll(exportQuery);
+    const headers = [
+      'Recommendation ID',
+      'Date',
+      'Store',
+      'SKU',
+      'Product',
+      'Family',
+      'In stock',
+      'Suggested order',
+      'Final qty',
+      'Order up to',
+      'Risk flag',
+      'Status',
+      'Purchase order',
+      'Decision reason',
+    ];
+    const rows = result.items.map((r) => [
+      r.id,
+      toIsoDate(r.recommendationDate),
+      r.store.name,
+      r.product.sku,
+      r.product.name,
+      r.product.category,
+      Number(r.usableStock),
+      Number(r.recommendedQty),
+      r.finalQty !== null ? Number(r.finalQty) : null,
+      Number(r.orderUpToLevel),
+      r.riskFlag,
+      r.status,
+      r.purchase_order_id !== null ? formatPoNumber(r.purchase_order_id) : '',
+      r.decisionReason ?? '',
+    ]);
+    return {
+      filename: csvFilename('recommendations', businessDateIso),
+      csv: toCsv(headers, rows),
+    };
   }
 }

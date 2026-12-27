@@ -268,6 +268,7 @@ export interface PurchaseOrderListItem {
   storeId: number;
   status: PurchaseOrderStatus;
   orderDate: string;
+  order_date?: string;
   expectedDeliveryDate: string;
   expected_delivery_date: string;
   createdAt: string;
@@ -331,6 +332,7 @@ export interface PurchaseOrderDetail {
   storeId: number;
   status: PurchaseOrderStatus;
   orderDate: string;
+  order_date?: string;
   expectedDeliveryDate: string;
   expected_delivery_date: string;
   createdAt: string;
@@ -414,4 +416,126 @@ export interface InventoryBatchItem {
   source: string;
   store: { id: number; code: string; name: string; city?: string };
   product: { id: number; sku: string; name: string; category: string };
+}
+
+export interface AdminProductParameter {
+  id: number;
+  productId: number;
+  storeId: number | null;
+  leadTimeDays: number;
+  shelfLifeDays: number;
+  shortageCost: string | number;
+  wasteCost: string | number;
+  orderMultiple: number;
+  store?: { id: number; code: string; name: string; city: string } | null;
+}
+
+export interface AdminProductItem extends Product {
+  default_parameters: AdminProductParameter | null;
+  store_overrides: AdminProductParameter[];
+}
+
+export interface AdminUserItem {
+  id: number;
+  name: string;
+  email: string;
+  role: UserRole;
+  storeId: number | null;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DailyPerformanceDay {
+  business_date: string;
+  sales_units: number;
+  fulfilled_units: number;
+  lost_units: number;
+  expired_units: number;
+  received_units: number;
+  fill_rate: number;
+  waste_rate: number;
+  shortage_cost: number;
+  waste_cost: number;
+  daily_cost: number;
+  cumulative_cost: number;
+}
+
+export interface DailyPerformanceReport {
+  business_date: string;
+  totals: {
+    days_count: number;
+    sales_units: number;
+    fulfilled_units: number;
+    lost_units: number;
+    expired_units: number;
+    received_units: number;
+    fill_rate: number;
+    waste_rate: number;
+    shortage_cost: number;
+    waste_cost: number;
+    total_cost: number;
+  };
+  days: DailyPerformanceDay[];
+}
+
+export interface ForecastAccuracyBucket {
+  rows: number;
+  total_actual: number;
+  total_abs_error: number;
+  wape: number | null;
+  coverage: number | null;
+}
+
+export interface ForecastAccuracyFamilyBucket extends ForecastAccuracyBucket {
+  family: string;
+}
+
+export interface ForecastAccuracyHorizonBucket extends ForecastAccuracyBucket {
+  horizon_days: number;
+}
+
+export interface ForecastAccuracyReport {
+  business_date: string;
+  closed_days_count: number;
+  evaluated_rows: number;
+  rule_note: string;
+  overall: ForecastAccuracyBucket;
+  by_family: ForecastAccuracyFamilyBucket[];
+  by_horizon: ForecastAccuracyHorizonBucket[];
+}
+
+export interface RecommendationDecisionsUserRow {
+  user_id: number;
+  name: string;
+  role: UserRole;
+  approved: number;
+  rejected: number;
+  edited: number;
+  avg_qty_delta: number | null;
+}
+
+export interface RecommendationDecisionsFamilyRow {
+  family: string;
+  total: number;
+  approved: number;
+  edited: number;
+  rejected: number;
+  pending: number;
+  superseded: number;
+  acceptance_rate: number | null;
+  avg_qty_delta: number | null;
+}
+
+export interface RecommendationDecisionsReport {
+  business_date: string;
+  total_recommendations: number;
+  decided_count: number;
+  acceptance_rate: number | null;
+  edited_count: number;
+  avg_qty_delta: number | null;
+  avg_abs_qty_delta: number | null;
+  by_status: Record<RecommendationStatus, number>;
+  by_user: RecommendationDecisionsUserRow[];
+  by_family: RecommendationDecisionsFamilyRow[];
 }

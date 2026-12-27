@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/tooltip";
 import { useToast } from "@/components/ui/toast";
 import { formatApiError, proxyFetch } from "@/lib/api";
+import { downloadProxyCsv } from "@/lib/download";
 import {
   familyLabel,
   formatPoNumber,
@@ -74,7 +75,7 @@ const FLAG_LABELS: Record<string, string> = {
 
 export function RecommendationsView() {
   const searchParams = useSearchParams();
-  const { canAct } = useSession();
+  const { businessDate, canAct } = useSession();
   const { add: addToast } = useToast();
 
   const [stores, setStores] = React.useState<Store[]>([]);
@@ -353,6 +354,38 @@ export function RecommendationsView() {
       <PageHeader
         title="Recommendations"
         description="Review daily replenishment suggestions, inspect demand ranges, and approve or adjust quantities."
+        actions={
+          canAct ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                const params = new URLSearchParams();
+                if (storeFilter !== "all") params.set("store_id", storeFilter);
+                if (familyFilter !== "all") params.set("family", familyFilter);
+                if (statusFilter !== "all") params.set("status", statusFilter);
+                if (flagFilter !== "all") params.set("risk_flag", flagFilter);
+                if (debouncedQuery) params.set("q", debouncedQuery);
+                params.set("sort_by", sortBy);
+                params.set("sort_dir", sortDir);
+                const datePart = (businessDate ?? "2017-07-18").slice(0, 10);
+                void downloadProxyCsv(
+                  `/recommendations/export?${params.toString()}`,
+                  `fresh-inventory_recommendations_${datePart}.csv`
+                ).catch((err) => {
+                  const formatted = formatApiError(err, "Could not export CSV");
+                  addToast({
+                    title: formatted.title,
+                    description: formatted.detail,
+                    type: "error",
+                  });
+                });
+              }}
+            >
+              Export CSV
+            </Button>
+          ) : undefined
+        }
       />
 
       {/* Filter bar */}

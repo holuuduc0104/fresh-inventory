@@ -18,6 +18,7 @@ import { ProductParametersModule } from './modules/product-parameters/product-pa
 import { ProductsModule } from './modules/products/products.module.js';
 import { PurchaseOrdersModule } from './modules/purchase-orders/purchase-orders.module.js';
 import { RecommendationsModule } from './modules/recommendations/recommendations.module.js';
+import { ReportsModule } from './modules/reports/reports.module.js';
 import { StoresModule } from './modules/stores/stores.module.js';
 import { SystemModule } from './modules/system/system.module.js';
 import { UsersModule } from './modules/users/users.module.js';
@@ -53,6 +54,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     DashboardModule,
     PurchaseOrdersModule,
     DailyClosingsModule,
+    ReportsModule,
   ],
   controllers: [AppController],
   providers: [

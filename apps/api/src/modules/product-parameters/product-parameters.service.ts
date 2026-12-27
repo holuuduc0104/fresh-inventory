@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Inject,
   Injectable,
@@ -136,5 +137,19 @@ export class ProductParametersService {
         ...(dto.order_multiple !== undefined ? { orderMultiple: dto.order_multiple } : {}),
       },
     });
+  }
+
+  async removeOverride(id: number) {
+    const existing = await this.prisma.productParameter.findUnique({
+      where: { id },
+    });
+    if (!existing) {
+      throw new NotFoundException(`ProductParameter ${id} not found`);
+    }
+    if (existing.storeId === null) {
+      throw new BadRequestException('Cannot delete default product parameters');
+    }
+    await this.prisma.productParameter.delete({ where: { id } });
+    return { deleted: true, id };
   }
 }

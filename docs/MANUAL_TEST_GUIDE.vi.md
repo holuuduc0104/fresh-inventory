@@ -256,6 +256,109 @@ Tài liệu này hướng dẫn kiểm thử toàn bộ luồng nghiệp vụ ch
 - **Kết quả mong đợi**:
   - Hiển thị thông báo `"You do not have access to this page."` kèm nút quay về trang chi tiết đơn, không có lỗi trắng hay crash console.
 
+### TC-16: Ngày nghiệp vụ trên Purchase orders và Combobox trên Forecasts
+- **Mục đích**: Kiểm tra cột `Created` của PO hiển thị ngày nghiệp vụ (`order_date`) và trang `Forecasts` gộp bộ lọc sản phẩm thành một combobox duy nhất.
+- **Vai trò**: `A`, `P`.
+- **Các bước**:
+  1. Ở ngày nghiệp vụ `18 Jul 2017`, tạo một PO mới từ `Ready to order`.
+  2. Mở `/purchase-orders` và bấm vào đơn vừa tạo để xem `/purchase-orders/[id]`.
+  3. Mở `/forecasts`, bấm vào ô `Item`, gõ một mã SKU (ví dụ `108698`) hoặc tên nhóm hàng rồi chọn từ danh sách thả xuống.
+- **Kết quả mong đợi**:
+  - Cột `Created` ở danh sách PO và dòng `Created` ở chi tiết PO hiển thị `18 Jul 2017` (không hiển thị năm thực).
+  - Trang `Forecasts` chỉ có một combobox `Item` (vừa gõ tìm vừa chọn) cạnh bộ lọc `Store`, biểu đồ và bảng dự báo cập nhật đúng mặt hàng đã chọn.
+
+### TC-17: Quản trị sản phẩm và tham số vận hành (`/admin/products`)
+- **Mục đích**: Kiểm tra Administrator chỉnh tham số mặc định/ghi đè theo cửa hàng và quy tắc chặn tắt hoạt động khi còn đơn mở hoặc đề xuất chờ duyệt.
+- **Vai trò**: `A`.
+- **Các bước**:
+  1. Đăng nhập `admin@freshinventory.local` -> mở menu `Admin -> Products`.
+  2. Lọc theo nhóm hàng hoặc tìm theo SKU, bấm **Edit parameters** trên một sản phẩm -> sửa `Lead time`, `Shelf life`, `Shortage cost`, `Waste cost`, `Order multiple` -> **Save defaults**.
+  3. Thêm một **Store override** cho một cửa hàng -> lưu -> xóa override vừa thêm.
+  4. Thử nhập số âm hoặc `0` để kiểm tra thông báo lỗi hợp lệ.
+  5. Khi đang có đề xuất `pending` hoặc PO chưa nhận đủ chứa sản phẩm đó, bấm **Deactivate** trên sản phẩm.
+- **Kết quả mong đợi**:
+  - Lưu tham số mặc định và store override thành công; xóa override thành công.
+  - Giá trị không hợp lệ bị chặn ở form với thông báo rõ ràng.
+  - Bấm **Deactivate** khi còn đề xuất `pending` hoặc PO mở trả về `409` kèm thông báo nêu rõ lý do và trạng thái sản phẩm giữ nguyên `Active`.
+
+### TC-18: Quản trị cửa hàng (`/admin/stores`)
+- **Mục đích**: Kiểm tra Administrator sửa tên cửa hàng và quy tắc chặn tắt hoạt động cửa hàng khi còn PO mở.
+- **Vai trò**: `A`.
+- **Các bước**:
+  1. Mở `Admin -> Stores`.
+  2. Bấm **Edit** trên một cửa hàng, đổi tên rồi lưu; sau đó đổi lại tên ban đầu.
+  3. Khi cửa hàng đang có PO ở trạng thái `Ordered` hoặc `Partly received`, bấm **Deactivate**.
+- **Kết quả mong đợi**:
+  - Đổi tên cửa hàng thành công và cập nhật ngay trong bảng.
+  - Tắt hoạt động cửa hàng đang có PO mở trả về `409` với thông báo rõ ràng; cửa hàng không có PO mở tắt/bật lại bình thường.
+
+### TC-19: Quản trị người dùng, đặt lại mật khẩu và khóa tài khoản (`/admin/users`)
+- **Mục đích**: Kiểm tra tạo người dùng, đổi vai trò, quy tắc mật khẩu tối thiểu 10 ký tự, không tự khóa/hạ quyền chính mình, luôn còn ít nhất 1 Admin hoạt động, và từ chối token ngay khi bị khóa.
+- **Vai trò**: `A` (kèm tài khoản thử nghiệm mới tạo).
+- **Các bước**:
+  1. Mở `Admin -> Users`, bấm **Add user**, tạo một tài khoản `Inventory manager` mới với mật khẩu dài ít nhất 10 ký tự.
+  2. Đăng nhập tài khoản mới ở một phiên khác (hoặc qua API) để lấy session/token hợp lệ.
+  3. Quay lại phiên `admin@freshinventory.local`: bấm **Reset password** cho tài khoản mới (thử nhập dưới 10 ký tự để kiểm tra báo lỗi, sau đó nhập >= 10 ký tự); bấm **Lock** để khóa tài khoản mới.
+  4. Thử bấm **Lock** hoặc hạ quyền chính tài khoản `admin@freshinventory.local` (nếu là Admin hoạt động duy nhất).
+  5. Ở phiên của tài khoản vừa bị khóa, thực hiện thao tác hoặc tải lại trang, rồi thử đăng nhập lại.
+- **Kết quả mong đợi**:
+  - Mật khẩu dưới 10 ký tự bị chặn; đặt lại mật khẩu thành công không hiển thị lại mật khẩu sau khi lưu.
+  - Không thể tự khóa hoặc hạ quyền chính mình (`Lock` bị vô hiệu hóa với `(You)` và API trả `409` khi cố hạ/khóa Admin cuối cùng).
+  - Token cũ của tài khoản bị khóa bị từ chối `401` ở request kế tiếp (chuyển về `/login`); đăng nhập lại bằng tài khoản đã khóa bị từ chối.
+
+### TC-20: Chặn truy cập Admin và Reports với vai trò không đủ quyền
+- **Mục đích**: Kiểm tra phân quyền menu và URL trực tiếp cho `M` và `P`.
+- **Vai trò**: `M`, `P`.
+- **Các bước**:
+  1. Đăng nhập `manager@freshinventory.local`: kiểm tra sidebar không có nhóm `Admin`, mở trực tiếp `/admin/products`, `/admin/stores`, `/admin/users`.
+  2. Đăng nhập `purchasing@freshinventory.local`: kiểm tra sidebar không có `Reports` và `Admin`, mở trực tiếp `/reports` và `/admin/products`.
+- **Kết quả mong đợi**:
+  - `M` thấy `Reports` nhưng bị chặn (`"You do not have access to this page."` hoặc chuyển hướng) ở `/admin/*`.
+  - `P` bị chặn ở cả `/reports` và `/admin/*`; gọi API `/reports/*` hoặc `/users` trả `403`.
+
+### TC-21: Báo cáo trạng thái rỗng (`/reports`)
+- **Mục đích**: Kiểm tra giao diện `/reports` khi chưa có ngày nào được đóng.
+- **Vai trò**: `A` hoặc `M`.
+- **Các bước**:
+  1. Đưa dữ liệu về trạng thái sạch (`demo:reset -- --yes`).
+  2. Đăng nhập `manager@freshinventory.local` -> mở `/reports`.
+  3. Lần lượt xem 3 tab: `Daily performance`, `Forecast accuracy`, `Recommendation decisions`.
+- **Kết quả mong đợi**:
+  - Tab `Forecast accuracy` hiển thị đúng hướng dẫn `"Run a forecast and close at least one day to see accuracy."` kèm nút quay về Dashboard.
+  - Không có lỗi console hay lỗi `500`.
+
+### TC-22: Báo cáo sau khi chạy dự báo và đóng nhiều ngày (`/reports`)
+- **Mục đích**: Kiểm tra số liệu, biểu đồ và bộ lọc ở cả 3 tab sau khi đóng ít nhất 2–3 ngày.
+- **Vai trò**: `A` hoặc `M`.
+- **Các bước**:
+  1. Chạy `Run forecast`, duyệt/sửa/từ chối một số đề xuất, tạo PO, rồi thực hiện `Close day` (bật hoặc tắt tự nhận đơn) ít nhất 2–3 ngày liên tiếp (mỗi ngày chạy lại dự báo).
+  2. Mở `/reports`, kiểm tra tab `Daily performance` (tổng kết giai đoạn, biểu đồ fill rate / waste rate, biểu đồ chi phí ngày & cộng dồn, bảng từng ngày).
+  3. Chuyển sang tab `Forecast accuracy` (WAPE tổng thể, độ phủ khoảng P10–P90, biểu đồ theo horizon 1..7, dòng chú thích quy tắc chọn lượt dự báo mới nhất, bảng theo nhóm hàng và theo horizon).
+  4. Chuyển sang tab `Recommendation decisions` (tỉ lệ chấp nhận, chênh lệch sửa trung bình, biểu đồ theo trạng thái, bảng theo người dùng và theo nhóm hàng).
+  5. Thử lọc theo `Store` và khoảng `Date from` / `Date to`.
+- **Kết quả mong đợi**:
+  - Biểu đồ dùng đường thẳng nối các điểm, không lỗi hiển thị, số liệu khớp với các ngày đã đóng và các quyết định đã thực hiện.
+
+### TC-23: Xuất CSV từ Reports, Recommendations và Purchase orders
+- **Mục đích**: Kiểm tra xuất CSV có UTF-8 BOM, đúng bộ lọc, tên file chuẩn và phạm vi quyền của `P`.
+- **Vai trò**: `A`, `M`, `P`.
+- **Các bước**:
+  1. Với `M` hoặc `A`: bấm **Export CSV** trên từng tab của `/reports`, trên `/recommendations` và trên `/purchase-orders`.
+  2. Mở file CSV vừa tải bằng Excel (hoặc kiểm tra 3 byte đầu UTF-8 BOM `EF BB BF`) và kiểm tra tên file dạng `fresh-inventory_<loại>_<business-date>.csv`.
+  3. Đăng nhập `purchasing@freshinventory.local`: vào `/purchase-orders` và bấm **Export CSV**.
+- **Kết quả mong đợi**:
+  - Mọi file tải về thành công với tên `fresh-inventory_<loại>_<business-date>.csv`, mở trong Excel không lỗi ký tự và không bị công thức hóa nếu có chuỗi bắt đầu bằng `=`, `+`, `-`, `@`.
+  - File CSV của `P` ở `/purchase-orders` chỉ gồm các đơn do chính tài khoản đó tạo.
+
+### TC-24: Đối chiếu bảo mật và trạng thái sạch trước khi bàn giao
+- **Mục đích**: Xác nhận người kiểm thử có thể đưa database về trạng thái sạch giữa các lần chạy.
+- **Vai trò**: Quản trị hệ thống / Người kiểm thử.
+- **Các bước**:
+  1. Chạy `npm --prefix apps/api run demo:reset -- --yes`.
+  2. Mở `/dashboard` kiểm tra ngày nghiệp vụ và số liệu.
+- **Kết quả mong đợi**:
+  - Ngày nghiệp vụ trở về `18 Jul 2017`, `forecast_runs`, `purchase_orders`, `daily_closings` đều về `0`.
+
 ---
 
 ## 3. Bảng tóm tắt test case (dùng cho báo cáo)
@@ -277,6 +380,15 @@ Tài liệu này hướng dẫn kiểm thử toàn bộ luồng nghiệp vụ ch
 | TC-13 | Vòng lặp nghiệp vụ nhiều ngày liên tiếp | A, M, P | Trung bình |
 | TC-14 | Kiểm tra các trường hợp lỗi 400/409 và ngày cuối demo | A, M, P | Cao |
 | TC-15 | Chặn truy cập trực tiếp `/receive` với vai trò chỉ xem | M | Trung bình |
+| TC-16 | Ngày nghiệp vụ trên PO và Combobox trên Forecasts | A, P | Trung bình |
+| TC-17 | Quản trị sản phẩm và tham số vận hành (`/admin/products`) | A | Cao |
+| TC-18 | Quản trị cửa hàng (`/admin/stores`) | A | Trung bình |
+| TC-19 | Quản trị người dùng, đặt lại mật khẩu và khóa tài khoản | A | Cao |
+| TC-20 | Chặn truy cập Admin và Reports với vai trò không đủ quyền | M, P | Cao |
+| TC-21 | Báo cáo trạng thái rỗng (`/reports`) | A, M | Trung bình |
+| TC-22 | Báo cáo sau khi chạy dự báo và đóng nhiều ngày | A, M | Cao |
+| TC-23 | Xuất CSV từ Reports, Recommendations và Purchase orders | A, M, P | Cao |
+| TC-24 | Đặt lại dữ liệu sạch trước khi bàn giao | A | Trung bình |
 
 ---
 

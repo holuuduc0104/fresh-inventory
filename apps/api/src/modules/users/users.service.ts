@@ -81,6 +81,20 @@ export class UsersService {
       }
     }
 
+    const removesAdmin =
+      existing.role === UserRole.admin &&
+      existing.isActive &&
+      ((dto.role !== undefined && dto.role !== UserRole.admin) ||
+        dto.is_active === false);
+    if (removesAdmin) {
+      const activeAdmins = await this.prisma.user.count({
+        where: { role: UserRole.admin, isActive: true },
+      });
+      if (activeAdmins <= 1) {
+        throw new ConflictException('At least one active administrator is required.');
+      }
+    }
+
     if (dto.store_id !== undefined && dto.store_id !== null) {
       const store = await this.prisma.store.findUnique({
         where: { id: dto.store_id },
